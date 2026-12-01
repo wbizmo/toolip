@@ -112,7 +112,7 @@ export function exportOpenVex(
   const timestamp = options.timestamp ?? new Date().toISOString();
   assertAuthor(options.author);
   assertTimestamp(timestamp);
-  const statements = exportableFindings(findings).map(
+  const candidates = exportableFindings(findings).map(
     ({ finding, subjectPurl, vulnerabilityId, vulnerabilityIds }) => ({
       vulnerability: {
         name: vulnerabilityId,
@@ -127,6 +127,11 @@ export function exportOpenVex(
         'Review the affected package instance and available remediation.'
     })
   );
+  const statements = [
+    ...new Map(
+      candidates.map((statement) => [JSON.stringify(statement), statement])
+    ).values()
+  ];
   if (statements.length === 0)
     throw new Error(
       'OpenVEX export requires at least one affected package statement.'
@@ -249,25 +254,50 @@ export function parseVexDocument(
     format === 'openvex'
       ? parseOpenVex(document, signatureStatus, signature?.keyId)
       : parseCycloneDx(document, signatureStatus, signature?.keyId);
-  const unique = new Map<string, VexAssessment>();
+  const unique = new Map<
+    string,
+    { decision: VexAssessment; aliases: Set<string>; hasAliases: boolean }
+  >();
   for (const assessment of assessments) {
     const key = assessmentKey(
       assessment.vulnerabilityId,
       assessment.subjectPurl
     );
+    const { vulnerabilityAliases, ...decision } = assessment;
     const current = unique.get(key);
-    if (current && JSON.stringify(current) !== JSON.stringify(assessment)) {
+    if (
+      current &&
+      JSON.stringify(current.decision) !== JSON.stringify(decision)
+    ) {
       throw new Error(
         'VEX document contains conflicting assessments for one product.'
       );
     }
-    unique.set(key, assessment);
+    const entry = current ?? {
+      decision,
+      aliases: new Set<string>(),
+      hasAliases: false
+    };
+    if (vulnerabilityAliases !== undefined) {
+      entry.hasAliases = true;
+      for (const alias of vulnerabilityAliases) {
+        entry.aliases.add(alias);
+        if (entry.aliases.size > 1000)
+          throw new Error('VEX merged alias metadata exceeds its limit.');
+      }
+    }
+    unique.set(key, entry);
   }
-  return [...unique.values()].sort((left, right) =>
-    assessmentKey(left.vulnerabilityId, left.subjectPurl).localeCompare(
-      assessmentKey(right.vulnerabilityId, right.subjectPurl)
-    )
-  );
+  return [...unique.values()]
+    .map(({ decision, aliases, hasAliases }) => ({
+      ...decision,
+      ...(hasAliases ? { vulnerabilityAliases: [...aliases].sort() } : {})
+    }))
+    .sort((left, right) =>
+      assessmentKey(left.vulnerabilityId, left.subjectPurl).localeCompare(
+        assessmentKey(right.vulnerabilityId, right.subjectPurl)
+      )
+    );
 }
 
 /** Signs a bounded JSON-compatible OpenVEX or CycloneDX document with Ed25519. */

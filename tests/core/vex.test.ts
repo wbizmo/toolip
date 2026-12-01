@@ -41,6 +41,53 @@ function vulnerabilityFinding(installPath = 'node_modules/example'): Finding {
 }
 
 describe('CycloneDX and OpenVEX integration', () => {
+  it('deduplicates identical OpenVEX statements but preserves distinct instances and advisories', () => {
+    const first = vulnerabilityFinding();
+    const duplicate = { ...first, id: 'duplicate-finding-id' };
+    const otherInstance = vulnerabilityFinding(
+      'node_modules/nested/node_modules/example'
+    );
+    const otherAdvisory = {
+      ...first,
+      metadata: { ...first.metadata, vulnerabilityId: 'CVE-2026-54321' }
+    };
+    const document = exportOpenVex(
+      [first, duplicate, otherInstance, otherAdvisory],
+      { author: 'Fixture', timestamp: '2026-11-06T12:00:00.000Z' }
+    );
+    expect(document.statements).toHaveLength(3);
+    expect(parseVexDocument(document, 'openvex')).toHaveLength(3);
+  });
+
+  it('merges alias metadata without treating it as a decision or relaxing conflicts', () => {
+    const document = exportOpenVex([vulnerabilityFinding()], {
+      author: 'Fixture',
+      timestamp: '2026-11-06T12:00:00.000Z'
+    });
+    const statements = document.statements as Array<Record<string, unknown>>;
+    const first = statements[0];
+    if (!first) throw new Error('Missing fixture');
+    statements.push({ ...first, vulnerability: { name: 'GHSA-test-0001' } });
+    statements.push({
+      ...first,
+      vulnerability: { name: 'GHSA-test-0001', aliases: [] }
+    });
+    statements.push({
+      ...first,
+      vulnerability: { name: 'GHSA-test-0001', aliases: ['CVE-2026-54321'] }
+    });
+    const parsed = parseVexDocument(document, 'openvex');
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.vulnerabilityAliases).toEqual([
+      'CVE-2026-12345',
+      'CVE-2026-54321'
+    ]);
+    statements.push({ ...first, status: 'fixed' });
+    expect(() => parseVexDocument(document, 'openvex')).toThrow(
+      'conflicting assessments'
+    );
+  });
+
   it('exports standard OpenVEX v0.2 and CycloneDX v1.5 documents with exact advisory and instance identities', async () => {
     const finding = vulnerabilityFinding();
     const second = vulnerabilityFinding(

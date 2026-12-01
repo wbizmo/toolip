@@ -1,9 +1,65 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 import { parseDocument } from 'yaml';
 import { describe, expect, it } from 'vitest';
 
 describe('GitHub Action integration contract', () => {
+  it('preserves the full report and exports a separate location-aware upload with explicit omissions', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-github-sarif-'));
+    try {
+      const original = path.join(root, 'full.sarif');
+      const output = path.join(root, 'upload.sarif');
+      const report = {
+        version: '2.1.0',
+        runs: [
+          {
+            results: [
+              {
+                ruleId: 'LOCATED',
+                locations: [
+                  {
+                    physicalLocation: { artifactLocation: { uri: 'src/a.ts' } }
+                  }
+                ]
+              },
+              { ruleId: 'LOCATIONLESS' }
+            ],
+            invocations: [{ executionSuccessful: true }]
+          }
+        ]
+      };
+      await writeFile(original, JSON.stringify(report));
+      const log = execFileSync(
+        process.execPath,
+        [path.resolve('scripts/prepare-github-sarif.mjs'), original, output],
+        { encoding: 'utf8' }
+      );
+      expect(log).toContain('"omitted":1');
+      expect(JSON.parse(await readFile(original, 'utf8'))).toEqual(report);
+      const candidate = JSON.parse(await readFile(output, 'utf8'));
+      expect(candidate.runs[0].results).toEqual([report.runs[0]?.results[0]]);
+      expect(candidate.runs[0].invocations[0]).toMatchObject({
+        executionSuccessful: false,
+        properties: { githubLocationlessResultsOmitted: 1 }
+      });
+      expect(() =>
+        execFileSync(
+          process.execPath,
+          [
+            path.resolve('scripts/prepare-github-sarif.mjs'),
+            original,
+            original
+          ],
+          { stdio: 'pipe' }
+        )
+      ).toThrow();
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('uses a pinned composite runtime and emits SARIF without project lifecycle execution', async () => {
     const text = await readFile(path.resolve('action.yml'), 'utf8');
     const document = parseDocument(text);
@@ -62,7 +118,12 @@ describe('GitHub Action integration contract', () => {
     );
     expect(upload?.if).not.toContain('!github.event.pull_request');
     expect(upload?.if).not.toContain("github.event_name != 'pull_request'");
-    expect(upload?.with?.sarif_file).toBe('$' + '{{ inputs.sarif-output }}');
+    expect(upload?.with?.sarif_file).toBe(
+      '$' + '{{ steps.github-sarif.outputs.path }}'
+    );
+    expect(commands).toContain('scripts/prepare-github-sarif.mjs');
+    expect(upload?.if).toContain("steps.github-sarif.outcome == 'success'");
+    expect(text).not.toContain('npm_config_globalconfig: /dev/null');
 
     const docs = await readFile(path.resolve('docs/GITHUB-ACTION.md'), 'utf8');
     expect(docs).toContain(

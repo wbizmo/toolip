@@ -103,3 +103,7 @@ of at most 500 queries with an 8 MiB response cap per batch. Hard limits are
 2 MiB per changed blob and 64 MiB of Git/blob output. Git tree, diff and blob
 subprocesses have 30-second deadlines. Output never upgrades diff-only
 coverage to a complete repository result.
+
+## Exact-commit execution graph
+
+Changed PRs compare bounded execution graphs of exact base and head Git trees, including unchanged referenced files. No checkout or execution. Per tree: at most 20,000 selected inputs, 100,000 tree entries, 2 MiB per blob, and 64 MiB aggregate captured bytes. Opaque, missing, oversized or unsafe inputs leave the comparison incomplete. Incomplete comparisons cannot certify that prior malicious-content findings were fixed. Overall PR scan remains diff-only or incomplete. Expected per-tree traversal is O(F log F+B+V+E) time and O(F+B+V+E+R) retained space, with one tree at a time and both finding sets retained.

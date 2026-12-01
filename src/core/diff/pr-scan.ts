@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 import { TextDecoder } from 'node:util';
 import { analyzeAstSource } from '../../analyzers/ast/source-analysis.js';
+import {
+  analyzeMaliciousContent,
+  shouldInspectMaliciousContent,
+  type MaliciousContentFile
+} from '../../analyzers/malicious-content/analyzer.js';
 import type { Finding, FindingSeverity } from '../../contracts/finding.js';
 import { resolveCommit } from '../git/revision.js';
 import { runGitChecked } from '../git/safe-git.js';
@@ -23,6 +28,7 @@ const maxFileBytes = 2 * 1024 * 1024;
 const maxTotalBytes = 64 * 1024 * 1024;
 const maxDependencyInputs = 512;
 const maxDependencyTreeEntries = 100_000;
+const maxExecutionTreeInputs = 20_000;
 const maxPrAdvisoryQueries = 2_000;
 const maxDependencyImpactItems = 500;
 const maxPrAdvisoryResponseBytes = 8 * 1024 * 1024;
@@ -30,8 +36,6 @@ const maxInlineReviewComments = 500;
 const sourceExtensions = new Set(['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs']);
 const dependencyGraphInput =
   /(?:^|\/)(?:package\.json|npm-shrinkwrap\.json|package-lock\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|yarn\.lock|\.npmrc|\.yarnrc(?:\.yml)?|Cargo\.(?:toml|lock)|go\.(?:mod|sum|work|work\.sum)|vendor\/modules\.txt|pyproject\.toml|Pipfile(?:\.lock)?|poetry\.lock|uv\.lock|pdm\.lock|requirements(?:-[^/]+)?\.(?:txt|in)|constraints(?:-[^/]+)?\.(?:txt|in)|setup\.(?:py|cfg)|composer\.(?:json|lock)|pom\.xml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?|gradle\.lockfile|libs\.versions\.toml)$/iu;
-const executionEntrypointPath =
-  /(?:^|\/)(?:package\.json|\.vscode\/tasks\.json|\.husky\/[^/]+|\.github\/workflows\/[^/]+\.ya?ml|(?:eslint(?:\.config)?|\.eslintrc|vite\.config|webpack\.config|rollup\.config)(?:\.[^/]*)?)$/iu;
 const infrastructurePath =
   /(?:^|\/)(?:Dockerfile(?:\.[^/]*)?|docker-compose(?:\.[^/]*)?\.ya?ml|[^/]+\.(?:tf|hcl))$/iu;
 const infrastructureWorkflowPath = /^\.github\/workflows\/[^/]+\.ya?ml$/iu;
@@ -74,6 +78,11 @@ export type PrScanResult = Readonly<{
   fixed: readonly Finding[];
   unchangedCount: number;
   dependencyImpact?: DependencyGraphImpact;
+  executionGraph?: Readonly<{
+    state: 'complete' | 'incomplete';
+    baseFindings: readonly Finding[];
+    headFindings: readonly Finding[];
+  }>;
   coverage: 'diff-only' | 'incomplete';
   analysisState: 'partial' | 'failed';
   reasons: readonly string[];
@@ -268,7 +277,10 @@ type DependencyTreeEntry = {
   path: string;
 };
 
-function parseDependencyTree(output: Buffer): {
+function parseDependencyTree(
+  output: Buffer,
+  execution = false
+): {
   entries: DependencyTreeEntry[];
   warnings: string[];
 } {
@@ -309,7 +321,15 @@ function parseDependencyTree(output: Buffer): {
       warnings.push('dependency-tree-entry-malformed');
       continue;
     }
-    if (!dependencyGraphInput.test(relativePath)) continue;
+    if (
+      execution
+        ? !shouldInspectMaliciousContent(
+            relativePath,
+            relativePath.split('.').at(-1) ?? ''
+          )
+        : !dependencyGraphInput.test(relativePath)
+    )
+      continue;
     if (
       relativePath.includes('\\') ||
       relativePath.includes('\0') ||
@@ -325,13 +345,68 @@ function parseDependencyTree(output: Buffer): {
       continue;
     }
     entries.push({ mode, type, oid, path: relativePath });
-    if (entries.length > maxDependencyInputs) {
+    const inputLimit = execution ? maxExecutionTreeInputs : maxDependencyInputs;
+    if (entries.length > inputLimit) {
       warnings.push('dependency-tree-input-count-budget-exceeded');
-      entries.length = maxDependencyInputs;
+      entries.length = inputLimit;
       break;
     }
   }
   return { entries, warnings: [...new Set(warnings)].sort() };
+}
+
+async function executionGraphAtCommit(
+  root: string,
+  commit: string,
+  signal?: AbortSignal
+): Promise<{ findings: readonly Finding[]; complete: boolean }> {
+  const tree = await runGitChecked(
+    ['--no-replace-objects', 'ls-tree', '-r', '-z', '--full-tree', commit],
+    { cwd: root, signal, timeoutMs: 30_000, maxBuffer: maxTotalBytes }
+  );
+  const listed = parseDependencyTree(tree, true);
+  let complete = listed.warnings.length === 0;
+  const blobs = await loadBlobs(
+    root,
+    listed.entries.map((entry) => entry.oid),
+    signal
+  );
+  const contents: MaliciousContentFile[] = [];
+  let bytes = 0;
+  for (const entry of listed.entries) {
+    signal?.throwIfAborted();
+    const blob = blobs.get(entry.oid);
+    if (!blob || blob.includes(0)) {
+      complete = false;
+      continue;
+    }
+    bytes += blob.length;
+    if (bytes > maxTotalBytes) {
+      complete = false;
+      break;
+    }
+    try {
+      const content = new TextDecoder('utf-8', { fatal: true }).decode(blob);
+      if (
+        /^version https:\/\/git-lfs\.github\.com\/spec\/v1(?:\r?\n|$)/u.test(
+          content
+        )
+      ) {
+        complete = false;
+        continue;
+      }
+      contents.push({ path: entry.path, content });
+    } catch {
+      complete = false;
+    }
+  }
+  signal?.throwIfAborted();
+  const result = analyzeMaliciousContent(contents);
+  signal?.throwIfAborted();
+  return {
+    findings: result.findings,
+    complete: complete && result.coverage.state === 'complete'
+  };
 }
 
 type ExactDependencyInventory = {
@@ -888,16 +963,6 @@ export async function scanPullRequestDiff(
     if (
       changedPaths.some(
         (changedPath) =>
-          executionEntrypointPath.test(changedPath) ||
-          sourceExtensions.has(
-            changedPath.split('.').at(-1)?.toLowerCase() ?? ''
-          )
-      )
-    )
-      reasons.add('malicious-execution-graph-analysis-not-run');
-    if (
-      changedPaths.some(
-        (changedPath) =>
           infrastructurePath.test(changedPath) ||
           infrastructureWorkflowPath.test(changedPath) ||
           /(?:^|\/)(?:k8s|kubernetes|manifests)\/[^/]+\.ya?ml$/iu.test(
@@ -970,6 +1035,45 @@ export async function scanPullRequestDiff(
         const key = keys[index];
         if (finding && key) current.set(key, finding);
       }
+    }
+  }
+  let executionGraph: PrScanResult['executionGraph'];
+  if (changes.length > 0) {
+    try {
+      // Sequential snapshots keep retained source/blob bytes bounded per tree.
+      const before = await executionGraphAtCommit(
+        root,
+        baseRevision.oid,
+        signal
+      );
+      const after = await executionGraphAtCommit(
+        root,
+        headRevision.oid,
+        signal
+      );
+      const complete = before.complete && after.complete;
+      executionGraph = {
+        state: complete ? 'complete' : 'incomplete',
+        baseFindings: before.findings,
+        headFindings: after.findings
+      };
+      if (!complete) reasons.add('malicious-execution-graph-incomplete');
+      // A missing input is not evidence that a prior finding was fixed.
+      // Report complete current results separately even if the comparison is incomplete.
+      if (complete) {
+        for (const finding of before.findings)
+          baseline.set('malicious\0' + finding.id, finding);
+        for (const finding of after.findings)
+          current.set('malicious\0' + finding.id, finding);
+      }
+    } catch (error) {
+      if (signal?.aborted) throw error;
+      reasons.add('malicious-execution-graph-incomplete');
+      executionGraph = {
+        state: 'incomplete',
+        baseFindings: [],
+        headFindings: []
+      };
     }
   }
   const introduced = [...current]
@@ -1071,6 +1175,7 @@ export async function scanPullRequestDiff(
     fixed: Object.freeze(fixed),
     unchangedCount,
     ...(dependencyImpact ? { dependencyImpact } : {}),
+    ...(executionGraph ? { executionGraph } : {}),
     coverage: reasons.size > 0 ? 'incomplete' : 'diff-only',
     analysisState: reasons.size > 0 ? 'failed' : 'partial',
     reasons: Object.freeze([...reasons].sort())
