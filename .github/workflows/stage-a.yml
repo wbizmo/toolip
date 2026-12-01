@@ -29,7 +29,7 @@ jobs:
         run: node scripts/verify-node.mjs
       - name: Verify protected scanner source digest before dependency setup
         env:
-          TOOLIP_STAGE_A_SHA256: a24e487013851043c87d83a60b1e7df9a7d8d8f21466ac24dd0b6389b8b0a03c
+          TOOLIP_STAGE_A_SHA256: 0c17b4f6c10f330f35b748f2c2920204c618c40d3e5d0e054df25e1f8db07ae4
         run: node scripts/verify-stage-a-scanner.mjs
       - name: Install protected scanner dependencies without scripts
         env:
@@ -81,7 +81,7 @@ jobs:
       - name: Verify trusted scanner digest and fetch/scan exact PR Git objects
         id: gate
         env:
-          TOOLIP_STAGE_A_SHA256: a24e487013851043c87d83a60b1e7df9a7d8d8f21466ac24dd0b6389b8b0a03c
+          TOOLIP_STAGE_A_SHA256: 0c17b4f6c10f330f35b748f2c2920204c618c40d3e5d0e054df25e1f8db07ae4
           TOOLIP_STAGE_A_PUBLIC_SCOPES: '@babel,@bcoe,@biomejs,@cyclonedx,@esbuild,@gar,@hono,@isaacs,@jridgewell,@modelcontextprotocol,@nodelib,@npmcli,@oxc-project,@rolldown,@sigstore,@tufjs,@types,@vitest'
           TOOLIP_STAGE_A_CARGO_SHA256_POLICY: ${{ vars.TOOLIP_STAGE_A_CARGO_SHA256_POLICY }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -140,7 +140,7 @@ jobs:
         run: echo 'TOOLIP_STAGE_A_SIGNATURE_AUDIT=not-applicable' >> "$GITHUB_ENV"
       - name: Write immutable Stage A run metadata
         env:
-          TOOLIP_STAGE_A_SHA256: a24e487013851043c87d83a60b1e7df9a7d8d8f21466ac24dd0b6389b8b0a03c
+          TOOLIP_STAGE_A_SHA256: 0c17b4f6c10f330f35b748f2c2920204c618c40d3e5d0e054df25e1f8db07ae4
         run: node scripts/write-stage-a-artifact.mjs
       - name: Publish Stage A approval metadata for gated CI
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

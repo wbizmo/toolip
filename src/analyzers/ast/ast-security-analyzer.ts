@@ -158,7 +158,8 @@ export class AstSecurityAnalyzer implements Analyzer {
         taintWorkLimitPerProject: 8_000_000,
         interproceduralInputLimits: {
           files: 250_000,
-          bytes: 64 * 1024 * 1024
+          bytes: 64 * 1024 * 1024,
+          aggregatePlanningBytes: 128 * 1024 * 1024
         },
         crossFileAnalysis: projectFindingsByPath
           ? 'complete-for-resolved-snapshot-symbols'

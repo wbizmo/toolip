@@ -2691,6 +2691,9 @@ export type AstProjectAnalysis = {
 // keeps its lower default; callers must deliberately raise their scan budget.
 const MAX_INTERPROCEDURAL_FILES = 250_000;
 const MAX_INTERPROCEDURAL_BYTES = 64 * 1024 * 1024;
+// Planning parses files one at a time, not into one retained compiler Program.
+// Keep a distinct aggregate source limit and enforce the original limit per component.
+const MAX_COMPONENT_PLANNING_BYTES = 128 * 1024 * 1024;
 const MAX_INTERPROCEDURAL_WORK = 8_000_000;
 
 function canonicalPath(filePath: string): string {
@@ -3061,15 +3064,17 @@ export type AstProjectComponentPlan = {
 export function planAstProjectComponents(
   inputs: readonly AstProjectInput[]
 ): AstProjectComponentPlan {
-  const totalBytes = inputs.reduce(
-    (total, input) => total + Buffer.byteLength(input.content),
-    0
-  );
-  if (
-    inputs.length > MAX_INTERPROCEDURAL_FILES ||
-    totalBytes > MAX_INTERPROCEDURAL_BYTES
-  )
-    throw new Error('AST interprocedural project input budget exceeded');
+  const bytesByPath = new Map<string, number>();
+  let totalBytes = 0;
+  if (inputs.length > MAX_INTERPROCEDURAL_FILES)
+    throw new Error('AST project planning input budget exceeded');
+  for (const input of inputs) {
+    const bytes = Buffer.byteLength(input.content);
+    totalBytes += bytes;
+    if (totalBytes > MAX_COMPONENT_PLANNING_BYTES)
+      throw new Error('AST project planning input budget exceeded');
+    bytesByPath.set(input.filePath, bytes);
+  }
   const inputByAbsolutePath = new Map(
     inputs.map((input) => [canonicalPath(input.absolutePath), input])
   );
@@ -3220,6 +3225,17 @@ export function planAstProjectComponents(
         .map((input) => input.filePath)
         .sort((left, right) => left.localeCompare(right))
     ]);
+
+  // A connected component (including the conservative global fallback) still
+  // requires one checker and must fit the original single-Program limit.
+  for (const component of components) {
+    let componentBytes = 0;
+    for (const filePath of component) {
+      componentBytes += bytesByPath.get(filePath) ?? 0;
+      if (componentBytes > MAX_INTERPROCEDURAL_BYTES)
+        throw new Error('AST interprocedural component input budget exceeded');
+    }
+  }
 
   const sortedComponents = components.sort((left, right) =>
     (left[0] ?? '').localeCompare(right[0] ?? '')
