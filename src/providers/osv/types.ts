@@ -32,5 +32,5 @@ export type OsvVulnerability = {
 };
 
 export type OsvBatchResponse = {
-  results: Array<{ vulns?: OsvVulnerability[] }>;
+  results: Array<{ vulns?: OsvVulnerability[]; next_page_token?: string }>;
 };
