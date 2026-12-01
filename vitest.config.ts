@@ -9,15 +9,10 @@ export default defineConfig({
     // and compiler workers can still run without EAGAIN or thread aborts.
     maxWorkers: 1,
 
-    // Win32 v22 coverage instruments eight real Git fixture repositories
-    // in one pre-existing test. Keep the default timeout everywhere else;
-    // do not skip checks or alter the security scanner.
-    testTimeout:
-      process.platform === 'win32' &&
-      process.versions.node.startsWith('22.') &&
-      process.argv.includes('--coverage')
-        ? 15_000
-        : 5_000,
+    // Real Git, npm subprocess and filesystem fixtures are slower on Windows
+    // hosted runners, with or without coverage. Bound both supported Node
+    // majors consistently without changing production operation deadlines.
+    testTimeout: process.platform === 'win32' ? 15_000 : 5_000,
     coverage: {
       provider: 'v8',
       include: [

@@ -49,6 +49,8 @@ Security-critical coverage floors are:
 - 65% branches
 - 85% functions
 
+`npm run pack:check` runs full verification before the script-disabled npm dry run. The dry-run flag must not propagate into the verification suite, where real lockfile creation and frozen-install fixtures are required. The ordinary `prepack` verification hook remains enabled.
+
 For a release candidate, also run:
 
 ```bash
