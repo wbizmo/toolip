@@ -711,7 +711,23 @@ router.get('/records/:id', async (req, res) => {
     );
   });
 
-  it('verifies cross-file middleware bodies before trusting a route guard', () => {
+  it.each([
+    {
+      name: 'unconditional ownership guard',
+      body: 'assertOwner(req.user, req.params.id);',
+      expectedFinding: false
+    },
+    {
+      name: 'authentication-only guard',
+      body: "if (!isAuthenticated(req.user)) throw new Error('unauthorized');",
+      expectedFinding: true
+    },
+    {
+      name: 'conditional ownership guard',
+      body: 'if (req.query.extraCheck) assertOwner(req.user, req.params.id);',
+      expectedFinding: true
+    }
+  ])('verifies cross-file middleware: $name', ({ body, expectedFinding }) => {
     const root = '/toolip-auth-middleware';
     const route = `import { authorizeRecord } from './policy.js';
 async function handler(req: RequestLike, res: ResponseLike) {
@@ -719,10 +735,10 @@ async function handler(req: RequestLike, res: ResponseLike) {
 }
 router.get('/records/:id', authorizeRecord, handler);`;
     const policy = `export function authorizeRecord(req: RequestLike, next: () => void) {
-  assertOwner(req.user, req.params.id);
+  ${body}
   next();
 }`;
-    const inputs = (body: string) => [
+    const project = createAstProjectAnalysis([
       {
         filePath: 'routes.ts',
         absolutePath: path.join(root, 'routes.ts'),
@@ -731,37 +747,14 @@ router.get('/records/:id', authorizeRecord, handler);`;
       {
         filePath: 'policy.ts',
         absolutePath: path.join(root, 'policy.ts'),
-        content: body
+        content: policy
       }
-    ];
-    const project = createAstProjectAnalysis(inputs(policy));
-    const authenticationOnlyProject = createAstProjectAnalysis(
-      inputs(`export function authorizeRecord(req: RequestLike, next: () => void) {
-  if (!isAuthenticated(req.user)) throw new Error('unauthorized');
-  next();
-}`)
-    );
-    const conditionalGuardProject = createAstProjectAnalysis(
-      inputs(`export function authorizeRecord(req: RequestLike, next: () => void) {
-  if (req.query.extraCheck) assertOwner(req.user, req.params.id);
-  next();
-}`)
-    );
+    ]);
 
     expect(
       analyzeAstSource('routes.ts', route, project).some(
         (finding) => finding.ruleId === 'TLP-AUTH-001'
       )
-    ).toBe(false);
-    expect(
-      analyzeAstSource('routes.ts', route, authenticationOnlyProject).some(
-        (finding) => finding.ruleId === 'TLP-AUTH-001'
-      )
-    ).toBe(true);
-    expect(
-      analyzeAstSource('routes.ts', route, conditionalGuardProject).some(
-        (finding) => finding.ruleId === 'TLP-AUTH-001'
-      )
-    ).toBe(true);
+    ).toBe(expectedFinding);
   });
 });

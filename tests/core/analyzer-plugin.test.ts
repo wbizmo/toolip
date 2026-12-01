@@ -2,13 +2,22 @@ import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { canonicalEvidenceJson } from '../../src/core/report-signature.js';
 import {
   loadWasmAnalyzerPlugin,
   loadWasmAnalyzerPluginForCli,
   runWasmAnalyzerPlugin
 } from '../../src/core/analyzer-plugin.js';
+
+// Only freeze the calendar clock. Real timers, workers and timeouts stay active.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-15T12:00:00.000Z'));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const directories: string[] = [];
 

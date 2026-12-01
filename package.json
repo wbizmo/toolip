@@ -31,7 +31,7 @@
     "verify:package": "node scripts/verify-package.mjs",
     "verify": "npm run verify:changelog && npm run lint && npm run format:check && npm run verify:workflows && npm run verify:lockfile && npm run audit:all && npm run verify:platform",
     "prepack": "npm run verify",
-    "pack:check": "npm pack --dry-run",
+    "pack:check": "npm run verify && npm pack --dry-run --ignore-scripts",
     "release:check": "bash scripts/release-check.sh",
     "verify:changelog": "node scripts/verify-changelog.mjs",
     "lint": "biome lint --error-on-warnings .",
@@ -108,7 +108,8 @@
     "vitest": "^5.1.0"
   },
   "overrides": {
-    "glob": "^14.0.3",
+    "cross-spawn": "7.1.0",
+    "glob": "14.0.6",
     "minimatch": "^11.0.4"
   }
 }

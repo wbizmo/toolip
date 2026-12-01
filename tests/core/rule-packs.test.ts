@@ -2,11 +2,20 @@ import { generateKeyPairSync, sign } from 'node:crypto';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AnalysisResultCache } from '../../src/application/task-scheduler.js';
 import { canonicalEvidenceJson } from '../../src/core/report-signature.js';
 import { loadRulePackFile } from '../../src/core/rule-packs.js';
 import { runSecurityDoctor } from '../../src/core/security-doctor.js';
+
+// Only freeze the calendar clock. Real timers, workers and timeouts stay active.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-07T12:00:00.000Z'));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const roots: string[] = [];
 
