@@ -1,9 +1,9 @@
 {
   "version": 1,
   "repository": "wbizmo/toolip",
-  "issuedAt": "2026-11-23T00:56:34.000Z",
-  "expiresAt": "2026-11-29T23:56:34.000Z",
-  "lockfileSha256": "7a90da0bf5e45e6b3ea12787d1af5eb99b2abd3960248963178b7bb6c7a5eeb1",
+  "issuedAt": "2026-12-01T15:45:59.000Z",
+  "expiresAt": "2026-12-08T15:45:59.000Z",
+  "lockfileSha256": "d7aa3de8094d5032aeffe4b8f468e928e6b3813f6037426e4f76403a8f2bd826",
   "entries": [
     {
       "reason": "artifact-binary-content-uninspected:node_modules/@biomejs/cli-android-arm64",
@@ -368,7 +368,7 @@
     {
       "reason": "unresolved-child-process-execution:artifact:node_modules/cross-spawn/index.js:node_modules/cross-spawn",
       "location": "node_modules/cross-spawn",
-      "sha512": "b95d903963f69d6ceccb668ca7c69189b862f5d9731791e0879487681f4e893184c834e2249cb1d2ecb9d505ddc966ed00736e6b85c9cd429c6b73b3294777bc"
+      "sha512": "fcf1d4215d71fe164ba4937c2a6c95d9a6244fca65978463439f539a1c242fff41e0774eb65050da9a2cea207671f551ce91879371d79516bcb1d558acf8c863"
     },
     {
       "reason": "unresolved-child-process-execution:artifact:node_modules/detect-libc/lib/detect-libc.js:node_modules/detect-libc",
@@ -612,7 +612,7 @@
     "node_modules/cookie": "ca48b95e72ae7fbe74979d2e193965b7a90a20b6389d0d5e34841ab685c40726797568272aa6e7aa64eb044e41e0dee5acc24a436cad58c8933b6a34bfa130ff",
     "node_modules/cookie-signature": "0fbeae53bdee9525eb0f5517178284d93331555c21b270a07c0c9383d93c3fa2866639572ab38b7b874940a2370718b9c237ac6681572561253560633d931b86",
     "node_modules/cors": "b49b590411c0eaf8c801a17a12721aaba95a0413fd6aafd8de8b9526311fa076d105c1c100761c321ff0f0b0eb9363ef20c32af209a8a5ae43e15f1199baf11b",
-    "node_modules/cross-spawn": "b95d903963f69d6ceccb668ca7c69189b862f5d9731791e0879487681f4e893184c834e2249cb1d2ecb9d505ddc966ed00736e6b85c9cd429c6b73b3294777bc",
+    "node_modules/cross-spawn": "fcf1d4215d71fe164ba4937c2a6c95d9a6244fca65978463439f539a1c242fff41e0774eb65050da9a2cea207671f551ce91879371d79516bcb1d558acf8c863",
     "node_modules/cross-spawn/node_modules/isexe": "447c4c2e9f659ca1c61d19e0f5016144231b600715a67ebdb2648672addfdfac638155564e18f8aaa2db4cb96aed2b23f01f9f210d44b8210623694ab3241e23",
     "node_modules/cross-spawn/node_modules/which": "04b2374e5d535b73ef97bd25df2ab763ae22f9ac29c17aac181616924a8cb676d782b303fb28fbae15b492e103c7325a6171a3116e6881aa4a34c10a34c8e26c",
     "node_modules/debug": "446c305a7c10be455f6af295b76d8518bc3ec5849dcc04709b4aeee83853540dee994e6165cdbc57790ee2cb6062bcab4e52e9baf808f468a28e5b408cd6dca8",
@@ -653,7 +653,7 @@
     "node_modules/get-east-asian-width": "4116ef0c86f1e9892551ee91c5e4de95e311d32bf77181fa3ec3d91dc9d59fbc6fef33b504737caf45c44eef27e987b743e6a1b526ab7375a0b4d5a67a12017c",
     "node_modules/get-intrinsic": "f5f4a349aa2cfdf448548a7ec5226513a95fc21112ecb36d29a08121a987b23af69dad418800493e8d263a38f3f062435116ab9823c6a9a89583999f8dbf7c09",
     "node_modules/get-proto": "b1349f063a17069f3d26f20a21e7eac3b53608279bb1cef892263a6b0886a202ada1219b823604fc6ffe97db05dcc5853cd73d21ca0e0b83837ca1dfc459a9d2",
-    "node_modules/glob": "035be32300b7aa9742b28e39230d76ee09e9eec3e1aa063c9544210eb02b22cf866e67da6953c5ba8cb2ed6c8b4fd10f642459ee3eda2ddc1485098759eb04a3",
+    "node_modules/glob": "3b05e354fdacbd8e44c8b63be557a4f7a0bca8ae3782aaede31b19faa4882dd9da12224f5e477ada671f512371fd3404ad045dbb9b8ce6417aeec7ce36b6a02b",
     "node_modules/glob-parent": "00e22049009ea62258c0fdc04671b1fb95674eed870587736c63f8e5e2f0d6faf7cc1def64b7b279dd6c0bd8676dc39cf7f4ab33233944f42b906cf8692f59a3",
     "node_modules/gopd": "65429187afe4505a0089302d4d83d9277870f70371c7e04804e8a39e51bd3e7ac9b027128ecd70cb20fabc9a5a62d827cc3aca6114aa7f738ee917daf77c6c46",
     "node_modules/graceful-fs": "45b279fe398570d342703579a3d7939c12c9fc7b33595d0fef76dcf857f89d2feb263f98692e881b288e2f45680585fe9755ab97793ade1fcaac7fa7849d17bd",
