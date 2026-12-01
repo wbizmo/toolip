@@ -1,3 +1,10 @@
+import { readFileSync } from 'node:fs';
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
+import {
+  Validation as CycloneDxValidation,
+  Spec as CycloneDxSpec
+} from '@cyclonedx/cyclonedx-library';
 import { describe, expect, it } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
 import type { Finding } from '../../src/contracts/finding.js';
@@ -34,6 +41,72 @@ function vulnerabilityFinding(installPath = 'node_modules/example'): Finding {
 }
 
 describe('CycloneDX and OpenVEX integration', () => {
+  it('exports standard OpenVEX v0.2 and CycloneDX v1.5 documents with exact advisory and instance identities', async () => {
+    const finding = vulnerabilityFinding();
+    const second = vulnerabilityFinding(
+      'node_modules/parent/node_modules/example'
+    );
+    const options = {
+      author: 'Toolip test authority',
+      timestamp: '2026-11-06T12:00:00.000Z'
+    };
+    const schema = JSON.parse(
+      readFileSync(
+        new URL('../fixtures/openvex-0.2-schema.json', import.meta.url),
+        'utf8'
+      )
+    ) as object;
+    const ajv = new Ajv2020({ allErrors: true, strict: false });
+    addFormats(ajv);
+    ajv.addFormat('iri', (value: string) => {
+      try {
+        new URL(value);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    const validate = ajv.compile(schema);
+    const openvex = exportOpenVex([finding, second], options);
+    expect(validate(openvex), JSON.stringify(validate.errors)).toBe(true);
+    const imported = parseVexDocument(openvex, 'openvex');
+    expect(imported).toHaveLength(2);
+    expect(
+      imported.every(
+        (row) =>
+          row.vulnerabilityId === 'GHSA-test-0001' &&
+          row.vulnerabilityAliases?.includes('CVE-2026-12345') &&
+          row.status === 'affected'
+      )
+    ).toBe(true);
+    expect(new Set(imported.map((row) => row.subjectPurl)).size).toBe(2);
+    const cyclonedx = exportCycloneDxVex([finding, second], options);
+    const validator = new CycloneDxValidation.JsonValidator(
+      CycloneDxSpec.Version.v1dot5
+    );
+    await expect(validator.validate(JSON.stringify(cyclonedx))).resolves.toBe(
+      null
+    );
+    const vulnerabilities = cyclonedx.vulnerabilities as Array<{
+      analysis?: { state?: string };
+    }>;
+    expect(
+      vulnerabilities.every((row) => row.analysis?.state !== 'exploitable')
+    ).toBe(true);
+    expect(
+      parseVexDocument(cyclonedx, 'cyclonedx').map((row) => [
+        row.subjectPurl,
+        row.status,
+        row.actionStatement
+      ])
+    ).toEqual(
+      imported.map((row) => [row.subjectPurl, row.status, row.actionStatement])
+    );
+    expect(() => exportOpenVex([], options)).toThrow(
+      'at least one affected package'
+    );
+  });
+
   it('uses canonical npm and PEP 503 identifiers in VEX package URLs', () => {
     expect(
       packageInstancePurl({

@@ -41,6 +41,7 @@ const maxAssessmentValidityMs = 365 * 24 * 60 * 60 * 1000;
 
 export type VexAssessment = {
   vulnerabilityId: string;
+  vulnerabilityAliases?: string[];
   subjectPurl: string;
   status: VexStatus;
   authority: string;
@@ -111,18 +112,25 @@ export function exportOpenVex(
   const timestamp = options.timestamp ?? new Date().toISOString();
   assertAuthor(options.author);
   assertTimestamp(timestamp);
-  const statements = exportableFindings(findings).flatMap(
-    ({ finding, subjectPurl, vulnerabilityId }) => ({
-      vulnerability: { '@id': vulnerabilityId },
+  const statements = exportableFindings(findings).map(
+    ({ finding, subjectPurl, vulnerabilityId, vulnerabilityIds }) => ({
+      vulnerability: {
+        name: vulnerabilityId,
+        aliases: vulnerabilityIds.filter((id) => id !== vulnerabilityId)
+      },
       products: [{ '@id': subjectPurl }],
       status: 'affected',
       timestamp,
       last_updated: timestamp,
-      'x-toolip-authority': options.author,
-      'x-toolip-assessed-at': timestamp,
-      action_statement: finding.remediation?.summary
+      action_statement:
+        finding.remediation?.summary ||
+        'Review the affected package instance and available remediation.'
     })
   );
+  if (statements.length === 0)
+    throw new Error(
+      'OpenVEX export requires at least one affected package statement.'
+    );
   return {
     '@context': 'https://openvex.dev/ns/v0.2.0',
     '@id': `urn:toolip:vex:${hashJson(statements)}`,
@@ -174,9 +182,8 @@ export function exportCycloneDxVex(
         id,
         source: { name: 'OSV.dev' },
         analysis: {
-          state: 'exploitable',
           detail:
-            'OSV reports this exact resolved package instance as affected.',
+            'OSV reports this exact resolved package instance as affected; exploitability is not established.',
           firstIssued: timestamp,
           lastUpdated: timestamp
         },
@@ -420,16 +427,29 @@ function parseOpenVex(
     const status = normalizeStatus(row.status);
     const assessedAt = stringOr(
       row['x-toolip-assessed-at'],
-      document.timestamp as string
+      stringOr(row.timestamp, document.timestamp as string)
     );
     const authority = stringOr(
       row['x-toolip-authority'],
       document.author as string
     );
     const expiresAt = row['x-toolip-expires-at'];
+    const vulnerabilityId = vulnerability?.name ?? vulnerability?.['@id'];
+    const aliases = vulnerability?.aliases;
     if (
-      typeof vulnerability?.['@id'] !== 'string' ||
-      vulnerability['@id'].length > 512 ||
+      typeof vulnerabilityId !== 'string' ||
+      vulnerabilityId.length === 0 ||
+      vulnerabilityId.length > 512 ||
+      (aliases !== undefined &&
+        (!Array.isArray(aliases) ||
+          aliases.length > 1000 ||
+          aliases.some(
+            (alias) =>
+              typeof alias !== 'string' ||
+              alias.length === 0 ||
+              alias.length > 512
+          ) ||
+          new Set(aliases).size !== aliases.length)) ||
       !Array.isArray(products) ||
       products.length === 0 ||
       products.length > 1000
@@ -442,7 +462,10 @@ function parseOpenVex(
       if (typeof product['@id'] !== 'string' || !validPurl(product['@id']))
         throw new Error('OpenVEX product identifier must be a package URL.');
       output.push({
-        vulnerabilityId: vulnerability['@id'] as string,
+        vulnerabilityId,
+        ...(Array.isArray(aliases)
+          ? { vulnerabilityAliases: aliases as string[] }
+          : {}),
         subjectPurl: product['@id'],
         status,
         authority,
@@ -569,10 +592,22 @@ function parseCycloneDx(
           ? target.ref
           : undefined);
       if (!affectedPurl) continue;
+      // An affected exact version is advisory evidence, not proof of exploitability.
+      // Never infer a suppressing not_affected status from version records.
+      const exactVersion = component?.version;
+      const affectedVersions = Array.isArray(target.versions)
+        ? target.versions
+        : [];
+      const explicitAffected =
+        analysis?.state === undefined &&
+        exactVersion !== undefined &&
+        affectedVersions.length === 1 &&
+        affectedVersions[0]?.version === exactVersion &&
+        affectedVersions[0]?.status === 'affected';
       output.push({
         vulnerabilityId: row.id,
         subjectPurl: affectedPurl,
-        status,
+        status: explicitAffected ? 'affected' : status,
         authority,
         assessedAt,
         signatureStatus,
@@ -581,6 +616,9 @@ function parseCycloneDx(
         ...(justification ? { justification } : {}),
         ...(typeof analysis?.detail === 'string'
           ? { evidence: analysis.detail.slice(0, 2048) }
+          : {}),
+        ...(typeof row.recommendation === 'string'
+          ? { actionStatement: row.recommendation.slice(0, 2048) }
           : {})
       });
       if (output.length > maxStatements)
