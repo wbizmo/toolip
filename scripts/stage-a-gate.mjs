@@ -5086,7 +5086,7 @@ export async function fetchHeadCommitVerification({
   )
     throw new Error('head-commit-verification-input-invalid');
   const response = await fetchImpl(
-    `https://api.github.com/repos/${repository}/commits/${headSha}`,
+    `https://api.github.com/repos/${repository}/git/commits/${headSha}`,
     {
       redirect: 'manual',
       signal: AbortSignal.timeout(10_000),
@@ -5112,7 +5112,7 @@ export async function fetchHeadCommitVerification({
   } catch {
     throw new Error('head-commit-verification-response-invalid');
   }
-  const verification = payload?.commit?.verification;
+  const verification = payload?.verification;
   if (
     payload?.sha?.toLowerCase() !== headSha.toLowerCase() ||
     !verification ||

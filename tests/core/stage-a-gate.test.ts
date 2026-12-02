@@ -263,17 +263,15 @@ describe('trusted Stage A Git-object scanner', () => {
         token: 'x'.repeat(32),
         fetchImpl: async (url) => {
           expect(String(url)).toBe(
-            `https://api.github.com/repos/wbizmo/toolip/commits/${'b'.repeat(40)}`
+            `https://api.github.com/repos/wbizmo/toolip/git/commits/${'b'.repeat(40)}`
           );
           return new Response(
             JSON.stringify({
               sha: 'b'.repeat(40),
-              commit: {
-                verification: {
-                  verified: false,
-                  reason: 'unsigned',
-                  signature: 'private commit signature must not escape'
-                }
+              verification: {
+                verified: false,
+                reason: 'unsigned',
+                signature: 'private commit signature must not escape'
               }
             }),
             { status: 200 }
@@ -292,15 +290,15 @@ describe('trusted Stage A Git-object scanner', () => {
     for (const payload of [
       {
         sha: 'c'.repeat(40),
-        commit: { verification: { verified: true, reason: 'valid' } }
+        verification: { verified: true, reason: 'valid' }
       },
       {
         sha: 'b'.repeat(40),
-        commit: { verification: { verified: true, reason: 'unsigned' } }
+        verification: { verified: true, reason: 'unsigned' }
       },
       {
         sha: 'b'.repeat(40),
-        commit: { verification: { verified: false, reason: 'valid' } }
+        verification: { verified: false, reason: 'valid' }
       }
     ]) {
       await expect(
