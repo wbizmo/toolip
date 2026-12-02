@@ -18,6 +18,16 @@ export type SerializedFinding = {
 /** @deprecated Use Finding internally. This alias exists only for report-shape compatibility. */
 export type ToolipFinding = SerializedFinding;
 
+export type PolicyReportEvidence = {
+  schema: 'toolip.dev/policy-evidence/v1';
+  decision: 'pass' | 'fail' | 'incomplete' | 'misconfigured' | 'error';
+  policySha256: string;
+  scope: 'captured-project';
+  organizationTrusted: boolean;
+  ruleSets: string[];
+  suppressed: number;
+};
+
 export type ToolipReport = {
   tool: 'toolip';
   version: string;
@@ -55,6 +65,7 @@ export type ToolipReport = {
   npmProvenance?: NpmProvenanceVerification[];
   /** Present only when this exact report has a verifiable signed attestation. */
   evidenceSignature?: ReportEvidenceSignature;
+  policyEvidence?: PolicyReportEvidence;
 };
 
 /** Serializes a finding through the legacy, secret-safe report contract. */

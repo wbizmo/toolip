@@ -34,10 +34,15 @@ export type GitHubAppRepository = Readonly<{
   installationId: number;
   repositoryId: number;
   root: string;
+  pullRequestReview?: boolean;
 }>;
 
 export type GitHubAppScanWork = Readonly<{
-  kind: 'push' | 'scheduled';
+  kind: 'push' | 'scheduled' | 'pull-request';
+  pullRequestNumber?: number;
+  baseRevision?: string;
+  headRepositoryId?: number;
+  closed?: boolean;
   installationId: number;
   repository: string;
   repositoryId: number;
@@ -507,6 +512,55 @@ function workFromEvent(
   }
   const repository = repositoryIdentity(payload);
   if (!repository) return undefined;
+  if (event === 'pull_request') {
+    const action = payload.action;
+    if (
+      ![
+        'opened',
+        'reopened',
+        'synchronize',
+        'ready_for_review',
+        'closed',
+        'converted_to_draft'
+      ].includes(String(action))
+    )
+      return 'ignored';
+    const pr = payload.pull_request;
+    if (
+      !isRecord(pr) ||
+      !Number.isSafeInteger(pr.number) ||
+      (pr.number as number) < 1 ||
+      !isRecord(pr.base) ||
+      !isRecord(pr.head) ||
+      !isRecord(pr.base.repo) ||
+      pr.base.repo.id !== repository.repositoryId ||
+      typeof pr.base.repo.full_name !== 'string' ||
+      pr.base.repo.full_name.toLowerCase() !== repository.name ||
+      typeof pr.base.sha !== 'string' ||
+      !COMMIT_SHA.test(pr.base.sha) ||
+      typeof pr.head.sha !== 'string' ||
+      !COMMIT_SHA.test(pr.head.sha) ||
+      !isRecord(pr.head.repo) ||
+      !Number.isSafeInteger(pr.head.repo.id) ||
+      (pr.head.repo.id as number) < 1
+    )
+      return undefined;
+    return {
+      kind: 'pull-request',
+      installationId: id,
+      repository: repository.name,
+      repositoryId: repository.repositoryId,
+      pullRequestNumber: pr.number as number,
+      baseRevision: pr.base.sha.toLowerCase(),
+      headRepositoryId: pr.head.repo.id as number,
+      revision: pr.head.sha.toLowerCase(),
+      closed:
+        action === 'closed' ||
+        action === 'converted_to_draft' ||
+        pr.draft === true,
+      deliveryId
+    };
+  }
   if (event === 'push') {
     if (payload.deleted === true) return 'ignored';
     const revision = payload.after;
@@ -577,6 +631,7 @@ export class GitHubAppWebhookService {
   private closed = false;
   private readonly activeControllers = new Set<AbortController>();
   private readonly controllerInstallations = new Map<AbortController, number>();
+  private readonly controllerPrs = new Map<AbortController, string>();
   private readonly server: Server;
 
   constructor(private readonly options: GitHubAppWebhookOptions) {
@@ -899,6 +954,31 @@ export class GitHubAppWebhookService {
       };
     if (!(await this.claimPersistentDelivery(deliveryId)))
       return { status: 202, body: { accepted: true, duplicate: true } };
+    if (work.kind === 'pull-request') {
+      if (!repository.pullRequestReview) {
+        this.rememberDelivery(deliveryId, 'complete');
+        return { status: 202, body: { accepted: true, ignored: true } };
+      }
+      const key = this.prKey(work);
+      for (let i = this.queue.length - 1; i >= 0; i--) {
+        const item = this.queue[i];
+        if (
+          item &&
+          item.work.kind === 'pull-request' &&
+          this.prKey(item.work) === key
+        ) {
+          this.queue.splice(i, 1);
+          this.rememberDelivery(item.work.deliveryId, 'complete');
+        }
+      }
+      for (const [controller, active] of this.controllerPrs)
+        if (active === key)
+          controller.abort(new Error('pull-request-superseded'));
+      if (work.closed) {
+        this.rememberDelivery(deliveryId, 'complete');
+        return { status: 202, body: { accepted: true, ignored: true } };
+      }
+    }
     this.rememberDelivery(deliveryId, 'pending');
     this.queue.push({ work: Object.freeze(work), repository });
     await this.writeAudit({
@@ -910,6 +990,14 @@ export class GitHubAppWebhookService {
     });
     this.pump();
     return { status: 202, body: { accepted: true } };
+  }
+
+  private prKey(work: GitHubAppScanWork): string {
+    return [
+      work.installationId,
+      work.repositoryId,
+      work.pullRequestNumber
+    ].join(':');
   }
 
   private pump(): void {
@@ -924,6 +1012,8 @@ export class GitHubAppWebhookService {
       const controller = new AbortController();
       this.activeControllers.add(controller);
       this.controllerInstallations.set(controller, item.work.installationId);
+      if (item.work.kind === 'pull-request')
+        this.controllerPrs.set(controller, this.prKey(item.work));
       const deadline = setTimeout(
         () => controller.abort(new Error('scan-timeout')),
         this.scanTimeoutMs
@@ -970,7 +1060,11 @@ export class GitHubAppWebhookService {
               : {}),
             ...(safeReason ? { reason: safeReason } : {})
           });
-          if (this.options.publishResult && !controller.signal.aborted) {
+          if (
+            this.options.publishResult &&
+            item.work.kind !== 'pull-request' &&
+            !controller.signal.aborted
+          ) {
             try {
               await this.options.publishResult(
                 item.work,
@@ -1021,6 +1115,7 @@ export class GitHubAppWebhookService {
             this.scheduledRepositories.delete(item.work.repository);
           this.activeControllers.delete(controller);
           this.controllerInstallations.delete(controller);
+          this.controllerPrs.delete(controller);
           this.rememberDelivery(item.work.deliveryId, 'complete');
           this.active--;
           this.pump();

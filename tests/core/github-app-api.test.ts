@@ -344,3 +344,222 @@ describe('least-privilege GitHub App check-run API', () => {
     ).rejects.toThrow('github-installation-token-response-invalid');
   });
 });
+
+describe('opt-in GitHub App review publisher', () => {
+  const pr: GitHubAppScanWork = {
+    ...work,
+    kind: 'pull-request',
+    baseRevision: 'b'.repeat(40),
+    pullRequestNumber: 7,
+    headRepositoryId: 456
+  };
+  const opted = { ...repository, pullRequestReview: true };
+  const review = {
+    commit_id: 'a'.repeat(40),
+    event: 'COMMENT' as const,
+    body: 'Partial diff only',
+    comments: []
+  };
+  it('scopes a separate PR token and rechecks exact fork head and base before posting', async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    let claims = 0;
+    const client = new GitHubAppApiClient({
+      appId: '12345',
+      privateKey,
+      now: () => now,
+      fetchImplementation: async (input, init = {}) => {
+        const url = String(input);
+        requests.push({ url, init });
+        if (url.endsWith('/access_tokens')) {
+          const body = JSON.parse(String(init.body));
+          return response(
+            {
+              token: installationToken,
+              expires_at: '2026-11-07T01:00:00.000Z',
+              repository_selection: 'selected',
+              repositories: [{ id: 123 }],
+              permissions: { ...body.permissions, metadata: 'read' }
+            },
+            201
+          );
+        }
+        if (url.endsWith('/app'))
+          return response({ id: 12345, slug: 'toolip-security' }, 200);
+        if (url.includes('/comments?')) return response([], 200);
+        if (init.method === 'GET')
+          return response(
+            {
+              number: 7,
+              state: 'open',
+              draft: false,
+              base: { sha: pr.baseRevision, repo: { id: 123 } },
+              head: { sha: pr.revision, repo: { id: 456 } }
+            },
+            200
+          );
+        return response({ id: 1 }, 201);
+      }
+    });
+    await client.createSecurityCheck(work, repository, {
+      status: 'incomplete',
+      findingCount: 0,
+      revision: work.revision
+    });
+    expect(
+      await client.publishPullRequestReview(pr, opted, review, async () => {
+        claims++;
+        return true;
+      })
+    ).toBe('published');
+    expect(claims).toBe(1);
+    expect(
+      requests
+        .filter((r) => r.url.endsWith('/access_tokens'))
+        .map((r) => JSON.parse(String(r.init.body)).permissions)
+    ).toEqual([{ checks: 'write' }, { pull_requests: 'write' }]);
+    expect(
+      requests.filter(
+        (r) => r.init.method === 'GET' && r.url.endsWith('/pulls/7')
+      )
+    ).toHaveLength(3);
+    expect(requests.at(-1)?.url).toBe(
+      'https://api.github.com/repos/acme/service/pulls/7/reviews'
+    );
+    expect(
+      await client.publishPullRequestReview(
+        pr,
+        opted,
+        review,
+        async () => false
+      )
+    ).toBe('duplicate');
+    expect(requests.filter((r) => r.url.endsWith('/reviews'))).toHaveLength(1);
+  });
+  it('reconciles only App-authored existing finding threads and does not delete human comments', async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const marker = '<!-- toolip-finding:' + 'f'.repeat(64) + ' -->';
+    const client = new GitHubAppApiClient({
+      appId: '12345',
+      privateKey,
+      now: () => now,
+      fetchImplementation: async (input, init = {}) => {
+        const url = String(input);
+        requests.push({ url, init });
+        if (url.endsWith('/access_tokens'))
+          return response(
+            {
+              token: installationToken,
+              expires_at: '2026-11-07T01:00:00.000Z',
+              repository_selection: 'selected',
+              repositories: [{ id: 123 }],
+              permissions: { pull_requests: 'write' }
+            },
+            201
+          );
+        if (url.endsWith('/app'))
+          return response({ id: 12345, slug: 'toolip-security' }, 200);
+        if (url.includes('/comments?'))
+          return response(
+            [
+              {
+                id: 21,
+                user: { login: 'human', type: 'User' },
+                body: marker,
+                path: 'src/a.ts'
+              },
+              {
+                id: 22,
+                user: { login: 'toolip-security[bot]', type: 'Bot' },
+                body: 'old ' + marker,
+                path: 'src/a.ts'
+              }
+            ],
+            200
+          );
+        if (init.method === 'GET')
+          return response(
+            {
+              number: 7,
+              state: 'open',
+              draft: false,
+              base: { sha: pr.baseRevision, repo: { id: 123 } },
+              head: { sha: pr.revision, repo: { id: 456 } }
+            },
+            200
+          );
+        return response({ id: 1 }, init.method === 'PATCH' ? 200 : 201);
+      }
+    });
+    expect(
+      await client.publishPullRequestReview(
+        pr,
+        opted,
+        {
+          ...review,
+          comments: [
+            {
+              path: 'src/a.ts',
+              line: 2,
+              side: 'RIGHT',
+              body: 'safe finding ' + marker
+            }
+          ]
+        },
+        async () => true
+      )
+    ).toBe('published');
+    const patches = requests.filter((r) => r.init.method === 'PATCH');
+    expect(patches).toHaveLength(1);
+    expect(patches[0]?.url).toBe(
+      'https://api.github.com/repos/acme/service/pulls/comments/22'
+    );
+    expect(JSON.parse(String(patches[0]?.init.body)).body).toContain(
+      'Current reviewed head'
+    );
+    expect(JSON.parse(String(requests.at(-1)?.init.body)).comments).toEqual([]);
+    expect(requests.some((r) => r.url.endsWith('/comments/21'))).toBe(false);
+  });
+  it('rejects unopted or stale PR and does not claim or post', async () => {
+    let requests = 0;
+    const client = new GitHubAppApiClient({
+      appId: '12345',
+      privateKey,
+      now: () => now,
+      fetchImplementation: async (input) => {
+        requests++;
+        return String(input).endsWith('/access_tokens')
+          ? response(
+              {
+                token: installationToken,
+                expires_at: '2026-11-07T01:00:00.000Z',
+                repository_selection: 'selected',
+                repositories: [{ id: 123 }],
+                permissions: { pull_requests: 'write' }
+              },
+              201
+            )
+          : response(
+              {
+                number: 7,
+                state: 'open',
+                draft: false,
+                base: { sha: pr.baseRevision, repo: { id: 123 } },
+                head: { sha: 'c'.repeat(40), repo: { id: 456 } }
+              },
+              200
+            );
+      }
+    });
+    const claim = async () => {
+      throw Error('must not claim stale review');
+    };
+    await expect(
+      client.publishPullRequestReview(pr, repository, review, claim)
+    ).rejects.toThrow('github-review-identity-mismatch');
+    expect(requests).toBe(0);
+    expect(
+      await client.publishPullRequestReview(pr, opted, review, claim)
+    ).toBe('stale');
+    expect(requests).toBe(2);
+  });
+});

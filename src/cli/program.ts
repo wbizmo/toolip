@@ -10,6 +10,7 @@ import { registerDependencyConfusionCommand } from '../commands/dependency-confu
 import { registerDiffCommand } from '../commands/diff.js';
 import { registerDockerScanCommand } from '../commands/docker-scan.js';
 import { registerDoctorCommand } from '../commands/doctor.js';
+import { registerEditorCommand } from '../commands/editor.js';
 import { registerGitAuditCommand } from '../commands/git-audit.js';
 import { registerGitHistoryCommand } from '../commands/git-history.js';
 import { registerGitHubAppCommand } from '../commands/github-app.js';
@@ -22,6 +23,7 @@ import { registerLearnCommand } from '../commands/learn.js';
 import { registerLicensesCommand } from '../commands/licenses.js';
 import { registerMcpCommand } from '../commands/mcp.js';
 import { registerMonorepoCommand } from '../commands/monorepo.js';
+import { registerNotifyCommand } from '../commands/notify.js';
 import { registerNpmAttestationCommand } from '../commands/npm-attestation.js';
 import { registerPackageHealthCommand } from '../commands/package-health.js';
 import { registerPreCommitCommand } from '../commands/pre-commit.js';
@@ -63,6 +65,7 @@ const registrations: Array<(program: Command) => void> = [
   registerVulnerabilitiesCommand,
   registerVexCommand,
   registerAstScanCommand,
+  registerEditorCommand,
   registerReachabilityCommand,
   registerInstallScriptsCommand,
   registerSbomCommand,
@@ -81,6 +84,7 @@ const registrations: Array<(program: Command) => void> = [
   registerPrScanCommand,
   registerPublishCommand,
   registerReportCommand,
+  registerNotifyCommand,
   registerWatchCommand,
   registerAnnounceCommand,
   registerMcpCommand,

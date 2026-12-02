@@ -927,3 +927,125 @@ async function viWaitFor(assertion: () => void): Promise<void> {
   }
   assertion();
 }
+
+describe('opt-in pull_request ingress', () => {
+  function prPayload(action: string, head = 'a'.repeat(40)) {
+    return {
+      action,
+      installation: { id: 42 },
+      repository: { full_name: 'Acme/Service', id: 123 },
+      pull_request: {
+        number: 7,
+        draft: false,
+        base: {
+          sha: 'b'.repeat(40),
+          repo: { id: 123, full_name: 'Acme/Service' }
+        },
+        head: { sha: head, repo: { id: 456, full_name: 'fork/service' } }
+      }
+    };
+  }
+  it('ignores unsigned/disabled reviews and cancels superseded and closed PR work', async () => {
+    const scans: GitHubAppScanWork[] = [];
+    const signals: AbortSignal[] = [];
+    const service = new GitHubAppWebhookService({
+      webhookSecret: secret,
+      repositories: [
+        {
+          name: 'acme/service',
+          installationId: 42,
+          repositoryId: 123,
+          root: os.tmpdir(),
+          pullRequestReview: true
+        }
+      ],
+      maxConcurrentScans: 1,
+      scan: async (work, _repo, signal) => {
+        scans.push(work);
+        signals.push(signal);
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) resolve();
+          else
+            signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+        return { status: 'incomplete', findingCount: 0 };
+      }
+    });
+    roots.push(() => service.close());
+    expect(
+      (
+        await request(
+          service,
+          'pull_request',
+          'pr-unsigned',
+          prPayload('opened'),
+          false
+        )
+      ).status
+    ).toBe(401);
+    expect(
+      (await request(service, 'pull_request', 'pr-opened', prPayload('opened')))
+        .status
+    ).toBe(202);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(scans).toHaveLength(1);
+    expect(scans[0]).toMatchObject({
+      kind: 'pull-request',
+      pullRequestNumber: 7,
+      headRepositoryId: 456
+    });
+    expect(
+      (
+        await request(
+          service,
+          'pull_request',
+          'pr-updated',
+          prPayload('synchronize', 'c'.repeat(40))
+        )
+      ).status
+    ).toBe(202);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(signals[0]?.aborted).toBe(true);
+    expect(scans).toHaveLength(2);
+    expect(
+      (
+        await request(
+          service,
+          'pull_request',
+          'pr-close',
+          prPayload('closed', 'c'.repeat(40))
+        )
+      ).status
+    ).toBe(202);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(signals[1]?.aborted).toBe(true);
+    expect(scans).toHaveLength(2);
+  });
+  it('does not start a review when repository opt-in is absent', async () => {
+    const service = new GitHubAppWebhookService({
+      webhookSecret: secret,
+      repositories: [
+        {
+          name: 'acme/service',
+          installationId: 42,
+          repositoryId: 123,
+          root: os.tmpdir()
+        }
+      ],
+      scan: async () => {
+        throw Error('unexpected scan');
+      }
+    });
+    roots.push(() => service.close());
+    expect(
+      (
+        await request(
+          service,
+          'pull_request',
+          'pr-disabled',
+          prPayload('opened')
+        )
+      ).body.ignored
+    ).toBe(true);
+  });
+});

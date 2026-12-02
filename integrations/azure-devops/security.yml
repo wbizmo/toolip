@@ -1,0 +1,15 @@
+# Protected pipeline template. Use an isolated agent with verified Toolip and target provisioned.
+steps:
+  - checkout: none
+  - bash: |
+      set -eu
+      export TOOLIP_OUTPUT="$BUILD_ARTIFACTSTAGINGDIRECTORY/toolip"
+      sh "$TOOLIP_TRUSTED_ROOT/integrations/ci/run-protected.sh" sarif
+    displayName: Toolip protected security policy
+    timeoutInMinutes: 15
+  - task: PublishPipelineArtifact@1
+    condition: succeededOrFailed()
+    inputs:
+      targetPath: $(Build.ArtifactStagingDirectory)/toolip
+      artifactName: toolip-security
+      publishLocation: pipeline

@@ -1,0 +1,63 @@
+{
+  "name": "toolip-security",
+  "displayName": "Toolip Security",
+  "description": "Local, document-scoped Toolip AST security diagnostics",
+  "version": "0.1.0",
+  "publisher": "wbizmo",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Linters"
+  ],
+  "main": "./extension.cjs",
+  "activationEvents": [
+    "onLanguage:javascript",
+    "onLanguage:javascriptreact",
+    "onLanguage:typescript",
+    "onLanguage:typescriptreact"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Toolip executes only a user-configured local scanner in trusted workspaces."
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "configuration": {
+      "title": "Toolip Security",
+      "properties": {
+        "toolip.nodePath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Absolute path to your trusted patched Node executable. Never read from workspace settings."
+        },
+        "toolip.cliPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Absolute path to the trusted Toolip dist/src/index.js outside the workspace."
+        },
+        "toolip.minimumSeverity": {
+          "type": "string",
+          "enum": [
+            "critical",
+            "high",
+            "medium",
+            "low",
+            "info"
+          ],
+          "default": "medium",
+          "scope": "machine"
+        }
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/wbizmo/toolip.git"
+  }
+}

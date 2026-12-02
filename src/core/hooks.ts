@@ -1,4 +1,12 @@
-import { chmod, mkdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  rename,
+  rm,
+  stat,
+  writeFile
+} from 'node:fs/promises';
 import path from 'node:path';
 import { ToolipError } from '../errors/toolip-error.js';
 import { runGit } from './git/safe-git.js';
@@ -85,17 +93,72 @@ export async function installPreCommitHookDetailed(
   warnings.push(...detectManagers(existing, hooksDir));
 
   const content = placeManagedBlock(existing);
-  const temporary = `${hookPath}.toolip-${process.pid}.tmp`;
-  try {
-    await writeFile(temporary, content, { encoding: 'utf8', mode });
-    await chmod(temporary, mode);
-    await rename(temporary, hookPath);
-  } catch (error) {
-    await rm(temporary, { force: true });
-    throw error;
-  }
+  await replaceHook(hookPath, existing, content, mode);
 
   return { hookPath, hooksDir, source, warnings };
+}
+
+/**
+ * Use an exclusive temporary directory and refuse to overwrite a hook that
+ * changed after it was read. The effective hooks directory must be trusted.
+ */
+async function replaceHook(
+  hookPath: string,
+  expected: string,
+  content: string,
+  mode: number
+): Promise<void> {
+  const temporaryDir = await mkdtemp(
+    path.join(path.dirname(hookPath), '.toolip-hook-')
+  );
+  const temporary = path.join(temporaryDir, 'pre-commit');
+  try {
+    await writeFile(temporary, content, { encoding: 'utf8', mode, flag: 'wx' });
+    await chmod(temporary, mode);
+    let current = '';
+    try {
+      current = await readBoundedUtf8File(hookPath, maximumHookBytes);
+    } catch (error) {
+      if (errorCode(error) !== 'ENOENT') throw error;
+    }
+    if (current !== expected)
+      throw new ToolipError(
+        'Pre-commit hook changed; retry after reviewing the current hook.',
+        {
+          code: 'HOOK_CHANGED',
+          exitCode: 1
+        }
+      );
+    await rename(temporary, hookPath);
+  } finally {
+    await rm(temporaryDir, { recursive: true, force: true });
+  }
+}
+
+/** Remove only Toolip's block; never remove unrelated hook code or configuration. */
+export async function uninstallPreCommitHook(
+  root: string
+): Promise<{ hookPath: string; removed: boolean }> {
+  const { hooksDir: resolvedDir } = await resolveHooksDir(root);
+  const hooksDir =
+    path.basename(resolvedDir) === '_' &&
+    path.basename(path.dirname(resolvedDir)) === '.husky'
+      ? path.dirname(resolvedDir)
+      : resolvedDir;
+  const hookPath = path.join(hooksDir, 'pre-commit');
+  let existing: string;
+  try {
+    existing = await readBoundedUtf8File(hookPath, maximumHookBytes);
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return { hookPath, removed: false };
+    throw error;
+  }
+  const remaining = removeManagedBlock(existing);
+  if (remaining === existing) return { hookPath, removed: false };
+  assertShellHook(existing);
+  const mode = (await stat(hookPath)).mode & 0o777;
+  await replaceHook(hookPath, existing, remaining, mode);
+  return { hookPath, removed: true };
 }
 
 /**
@@ -215,13 +278,19 @@ function detectManagers(existing: string, hooksDir: string): string[] {
 /** Removes any managed block, then inserts one right after the shebang. */
 export function placeManagedBlock(existing: string): string {
   const withoutBlock = removeManagedBlock(existing);
-  const lines = withoutBlock.length === 0 ? [] : withoutBlock.split('\n');
-  const hasShebang = (lines[0] ?? '').startsWith('#!');
-  const head = hasShebang ? [lines[0] as string] : ['#!/bin/sh'];
-  const rest = hasShebang ? lines.slice(1) : lines;
-  const body = rest.join('\n').replace(/^\n+/, '').replace(/\s*$/, '');
-
-  return `${head.join('\n')}\n${managedBlock}\n${body.length > 0 ? `\n${body}\n` : ''}`;
+  const firstNewline = withoutBlock.indexOf('\n');
+  const hasShebang = withoutBlock.startsWith('#!');
+  const head = hasShebang
+    ? firstNewline === -1
+      ? `${withoutBlock}\n`
+      : withoutBlock.slice(0, firstNewline + 1)
+    : '#!/bin/sh\n';
+  const body = hasShebang
+    ? firstNewline === -1
+      ? ''
+      : withoutBlock.slice(firstNewline + 1)
+    : withoutBlock;
+  return `${head + managedBlock}\n${body}`;
 }
 
 function removeManagedBlock(existing: string): string {
@@ -240,10 +309,26 @@ function removeManagedBlock(existing: string): string {
   }
 
   if (starts === 0) return existing;
-  return `${existing.slice(0, start)}${existing.slice(end + managedEnd.length)}`.replace(
-    /\n{3,}/g,
-    '\n\n'
-  );
+  // Markers must occupy complete lines; do not delete text around a spoofed marker.
+  const after = end + managedEnd.length;
+  const lineEnding =
+    existing.slice(after, after + 2) === '\r\n'
+      ? 2
+      : existing[after] === '\n'
+        ? 1
+        : after === existing.length
+          ? 0
+          : -1;
+  if (
+    (start > 0 && existing[start - 1] !== '\n') ||
+    (end > 0 && existing[end - 1] !== '\n') ||
+    lineEnding < 0
+  )
+    throw new ToolipError('Malformed Toolip-managed hook marker.', {
+      code: 'HOOK_MANAGED_BLOCK_CORRUPT',
+      exitCode: 1
+    });
+  return existing.slice(0, start) + existing.slice(after + lineEnding);
 }
 
 function errorCode(error: unknown): string | undefined {

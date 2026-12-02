@@ -1,5 +1,5 @@
 import type { Command } from 'commander';
-import { realpath } from 'node:fs/promises';
+import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildSecurityScorecard } from '../application/security-scorecard.js';
 import { createProjectSnapshot } from '../application/project-snapshot.js';
@@ -10,6 +10,13 @@ import {
   mergePolicyLayers
 } from '../core/policy-as-code.js';
 import { sanitizeOutput } from '../core/safe-output.js';
+import { createGitLabReports } from '../core/gitlab-report.js';
+import { createReport } from '../core/report.js';
+import { readPemKeyFile } from '../core/secure-key-file.js';
+import {
+  scannerArtifactDigest,
+  signReportEvidence
+} from '../core/report-signature.js';
 import {
   serializeJsonOutputBounded,
   writeSarifReport
@@ -28,6 +35,11 @@ type PolicyCommandOptions = {
   offline?: boolean;
   allowPublicScope?: boolean;
   sarif?: string;
+  gitlabOutputDir?: string;
+  evidenceOutput?: string;
+  evidenceSigningKey?: string;
+  evidenceSigningKeyId?: string;
+  evidenceProjectId?: string;
   failOn?: string;
   timeoutMs?: string;
 };
@@ -78,10 +90,41 @@ function registerEvaluation(command: Command, explain: boolean): void {
       '--sarif <file>',
       'Write policy findings and decision as SARIF 2.1.0.'
     )
+    .option(
+      '--gitlab-output-dir <directory>',
+      'Create native GitLab reports in a new directory outside the scanned project.'
+    )
+    .option(
+      '--evidence-output <file>',
+      'Write a new signed policy evidence JSON file.'
+    )
+    .option(
+      '--evidence-signing-key <file>',
+      'External owner-only Ed25519 private key.'
+    )
+    .option('--evidence-signing-key-id <id>', 'Policy evidence signer key ID.')
+    .option(
+      '--evidence-project-id <id>',
+      'Stable project identity for evidence.'
+    )
     .action(async (options: PolicyCommandOptions) => {
+      const startedAt = new Date().toISOString();
       let failureDecision: 'incomplete' | 'misconfigured' | 'error' =
         'misconfigured';
       try {
+        const signingOptions = [
+          options.evidenceOutput,
+          options.evidenceSigningKey,
+          options.evidenceSigningKeyId,
+          options.evidenceProjectId
+        ];
+        if (
+          signingOptions.some(Boolean) &&
+          (!signingOptions.every(Boolean) || explain)
+        )
+          throw new Error(
+            'Signed policy evidence requires all four options on policy check.'
+          );
         const allowedSeverities = new Set<FindingSeverity>([
           'critical',
           'high',
@@ -233,9 +276,104 @@ function registerEvaluation(command: Command, explain: boolean): void {
               reasons: evaluation.reasons
             }
           });
+        let gitlabExport:
+          ReturnType<typeof createGitLabReports>['coverage'] | undefined;
+        if (options.gitlabOutputDir) {
+          const requested = path.resolve(options.gitlabOutputDir);
+          const directory = path.join(
+            await realpath(path.dirname(requested)),
+            path.basename(requested)
+          );
+          const relative = path.relative(root, directory);
+          if (
+            !path.isAbsolute(relative) &&
+            (relative === '' ||
+              (relative !== '..' && !relative.startsWith(`..${path.sep}`)))
+          )
+            throw new Error(
+              'GitLab output directory must be outside the scanned project'
+            );
+          const reports = createGitLabReports({
+            findings: scan.findings,
+            analysisState: scan.analysis.state,
+            toolVersion: TOOLIP_VERSION,
+            startedAt,
+            endedAt: new Date().toISOString(),
+            capturedFiles: new Set(
+              projectSnapshot.files
+                .filter((file) => file.content !== undefined)
+                .map((file) => file.path)
+            )
+          });
+          await mkdir(directory, { mode: 0o700 });
+          await writeFile(
+            path.join(directory, 'gl-sast-report.json'),
+            serializeJsonOutputBounded(reports.sast),
+            { flag: 'wx', mode: 0o600 }
+          );
+          await writeFile(
+            path.join(directory, 'gl-dependency-scanning-report.json'),
+            serializeJsonOutputBounded(reports.dependencyScanning),
+            { flag: 'wx', mode: 0o600 }
+          );
+          gitlabExport = reports.coverage;
+        }
+        if (
+          options.evidenceOutput &&
+          options.evidenceSigningKey &&
+          options.evidenceSigningKeyId &&
+          options.evidenceProjectId
+        ) {
+          const privateKeyPath = await realpath(options.evidenceSigningKey);
+          const keyRelative = path.relative(root, privateKeyPath);
+          if (
+            !path.isAbsolute(keyRelative) &&
+            (keyRelative === '' ||
+              (keyRelative !== '..' &&
+                !keyRelative.startsWith(`..${path.sep}`)))
+          )
+            throw new Error(
+              'Policy evidence signing key must be outside the scanned project'
+            );
+          const report = createReport({
+            version: TOOLIP_VERSION,
+            command: 'policy check',
+            root,
+            findings: scan.findings,
+            analysis: {
+              state: scan.analysis.state,
+              reasons: scan.analysis.reasons,
+              coverage: scan.coverage
+            }
+          });
+          report.policyEvidence = {
+            schema: 'toolip.dev/policy-evidence/v1',
+            decision: evaluation.decision,
+            policySha256: evaluation.policySha256,
+            scope: 'captured-project',
+            organizationTrusted: effective.trust.trusted,
+            ruleSets: effective.policy.ruleSets ?? ['all'],
+            suppressed: evaluation.suppressed.length
+          };
+          const signed = signReportEvidence(report, {
+            privateKeyPem: await readPemKeyFile(privateKeyPath, {
+              privateKey: true
+            }),
+            keyId: options.evidenceSigningKeyId,
+            projectId: options.evidenceProjectId,
+            scannerArtifactSha256: await scannerArtifactDigest(),
+            subject: scan.evidenceSubject
+          });
+          await writeFile(
+            options.evidenceOutput,
+            serializeJsonOutputBounded(signed),
+            { flag: 'wx', mode: 0o600 }
+          );
+        }
         const output = {
           decision: evaluation.decision,
           decisionSha256: evaluation.policySha256,
+          ...(gitlabExport ? { gitlabExport } : {}),
           policy: {
             version: effective.policy.version,
             sourceSha256: loaded.sha256,

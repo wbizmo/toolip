@@ -12,7 +12,8 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   installPreCommitHook,
-  installPreCommitHookDetailed
+  installPreCommitHookDetailed,
+  uninstallPreCommitHook
 } from '../../src/core/hooks.js';
 import {
   cleanupRepos,
@@ -343,4 +344,40 @@ describe('hook installation (issue #41)', () => {
       expect(calls).not.toContain('npx');
     }
   );
+});
+
+describe('hook uninstall (issue #106)', () => {
+  it('removes only its own block and preserves the user hook', async () => {
+    const root = makeRepo();
+    const hook = path.join(root, '.git', 'hooks', 'pre-commit');
+    const original = '#!/bin/sh\n\necho original\n\n\nexit 0\n';
+    writeFileSync(hook, original, { mode: 0o755 });
+    await installPreCommitHook(root);
+    expect((await uninstallPreCommitHook(root)).removed).toBe(true);
+    expect(readFileSync(hook, 'utf8')).toBe(original);
+    expect((await uninstallPreCommitHook(root)).removed).toBe(false);
+    expect(readFileSync(hook, 'utf8')).toBe(original);
+  });
+  it('does not create a hook or directory during uninstall', async () => {
+    const root = makeRepo();
+    git(root, 'config', 'core.hooksPath', '.missing-hooks');
+    expect((await uninstallPreCommitHook(root)).removed).toBe(false);
+    expect(existsSync(path.join(root, '.missing-hooks'))).toBe(false);
+  });
+  it('leaves a user hook with a corrupted managed block untouched', async () => {
+    const root = makeRepo();
+    const hook = path.join(root, '.git', 'hooks', 'pre-commit');
+    const original = `#!/bin/sh\n${BLOCK_START}\necho user\n`;
+    writeFileSync(hook, original, { mode: 0o755 });
+    await expect(uninstallPreCommitHook(root)).rejects.toMatchObject({
+      code: 'HOOK_MANAGED_BLOCK_CORRUPT'
+    });
+    expect(readFileSync(hook, 'utf8')).toBe(original);
+  });
+  it('uninstalls its own new hook without leaving Toolip commands', async () => {
+    const root = makeRepo();
+    const hook = await installPreCommitHook(root);
+    expect((await uninstallPreCommitHook(root)).removed).toBe(true);
+    expect(readFileSync(hook, 'utf8')).toBe('#!/bin/sh\n');
+  });
 });

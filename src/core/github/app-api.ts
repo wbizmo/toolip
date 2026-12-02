@@ -5,6 +5,7 @@ import type {
   GitHubAppScanSummary,
   GitHubAppScanWork
 } from './app-webhook.js';
+import type { PullRequestReview } from './pr-review.js';
 import { redactSensitiveText } from '../safe-output.js';
 
 const API_ORIGIN = 'https://api.github.com';
@@ -232,11 +233,227 @@ export class GitHubAppApiClient {
     );
   }
 
+  /** A separate PR-write token is issued only for an explicitly opted-in repository. */
+  async publishPullRequestReview(
+    work: GitHubAppScanWork,
+    repository: GitHubAppRepository,
+    review: PullRequestReview,
+    claim: () => Promise<boolean>,
+    signal?: AbortSignal
+  ): Promise<'published' | 'stale' | 'duplicate'> {
+    if (
+      !repository.pullRequestReview ||
+      work.kind !== 'pull-request' ||
+      work.repository !== repository.name.toLowerCase() ||
+      work.installationId !== repository.installationId ||
+      work.repositoryId !== repository.repositoryId ||
+      !isRepositoryName(repository.name) ||
+      !Number.isSafeInteger(work.pullRequestNumber) ||
+      (work.pullRequestNumber ?? 0) < 1 ||
+      !Number.isSafeInteger(work.headRepositoryId) ||
+      (work.headRepositoryId ?? 0) < 1 ||
+      !work.baseRevision ||
+      !SHA.test(work.baseRevision) ||
+      !work.revision ||
+      !SHA.test(work.revision) ||
+      review.commit_id !== work.revision ||
+      review.event !== 'COMMENT' ||
+      review.comments.length > 25 ||
+      signal?.aborted
+    )
+      throw new Error('github-review-identity-mismatch');
+    const token = await this.installationToken(
+      repository,
+      signal,
+      'pull_requests'
+    );
+    const [owner, name] = repository.name.split('/');
+    if (!owner || !name) throw new Error('github-review-repository-invalid');
+    const endpoint =
+      '/repos/' +
+      encodeURIComponent(owner) +
+      '/' +
+      encodeURIComponent(name) +
+      '/pulls/' +
+      work.pullRequestNumber;
+    const current = async (): Promise<boolean> => {
+      const pr = await this.apiRequest(
+        endpoint,
+        token,
+        { method: 'GET' },
+        signal,
+        async (response) => {
+          if (response.status !== 200) {
+            await response.body?.cancel();
+            throw new Error('github-review-read-failed');
+          }
+          return readJson(response);
+        }
+      );
+      return (
+        isRecord(pr) &&
+        pr.number === work.pullRequestNumber &&
+        pr.state === 'open' &&
+        pr.draft === false &&
+        isRecord(pr.base) &&
+        pr.base.sha === work.baseRevision &&
+        isRecord(pr.base.repo) &&
+        pr.base.repo.id === repository.repositoryId &&
+        isRecord(pr.head) &&
+        pr.head.sha === work.revision &&
+        isRecord(pr.head.repo) &&
+        pr.head.repo.id === work.headRepositoryId
+      );
+    };
+    if (!(await current()) || signal?.aborted) return 'stale';
+    // The authenticated App identity, not a marker alone, determines ownership.
+    const app = await this.apiRequest(
+      '/app',
+      'Bearer ' + this.createJwt(),
+      { method: 'GET' },
+      signal,
+      async (response) => {
+        if (response.status !== 200) {
+          await response.body?.cancel();
+          throw new Error('github-review-app-identity-unavailable');
+        }
+        return readJson(response);
+      }
+    );
+    if (
+      !isRecord(app) ||
+      String(app.id) !== this.appId ||
+      typeof app.slug !== 'string' ||
+      !/^[a-z0-9-]{1,100}$/u.test(app.slug)
+    )
+      throw new Error('github-review-app-identity-invalid');
+    const login = app.slug + '[bot]';
+    const marker = /<!-- toolip-finding:([a-f0-9]{64}) -->$/u;
+    const existing = new Map<
+      string,
+      { id: number; body: string; path: string }
+    >();
+    for (let page = 1; page <= 8; page++) {
+      const list = await this.apiRequest(
+        endpoint + '/comments?per_page=25&page=' + page,
+        token,
+        { method: 'GET' },
+        signal,
+        async (response) => {
+          if (response.status !== 200) {
+            await response.body?.cancel();
+            throw new Error('github-review-comments-unavailable');
+          }
+          return readJson(response);
+        }
+      );
+      if (!Array.isArray(list) || list.length > 25)
+        throw new Error('github-review-comments-invalid');
+      for (const item of list) {
+        if (
+          !isRecord(item) ||
+          !Number.isSafeInteger(item.id) ||
+          (item.id as number) < 1 ||
+          !isRecord(item.user) ||
+          item.user.login !== login ||
+          item.user.type !== 'Bot' ||
+          typeof item.body !== 'string' ||
+          typeof item.path !== 'string'
+        )
+          continue;
+        const match = marker.exec(item.body);
+        if (match?.[1] && !existing.has(match[1]))
+          existing.set(match[1], {
+            id: item.id as number,
+            body: item.body,
+            path: item.path
+          });
+      }
+      if (list.length < 25) break;
+      if (page === 8) throw new Error('github-review-pagination-incomplete');
+    }
+    if (!(await claim())) return 'duplicate';
+    if (!(await current()) || signal?.aborted) return 'stale';
+    const pending: PullRequestReview['comments'] = [];
+    let reconciled = 0;
+    for (const comment of review.comments) {
+      const fingerprint = marker.exec(comment.body)?.[1];
+      if (!fingerprint) throw new Error('github-review-fingerprint-invalid');
+      const prior = existing.get(fingerprint);
+      if (!prior || prior.path !== comment.path) {
+        pending.push(comment);
+        continue;
+      }
+      if (!(await current()) || signal?.aborted) return 'stale';
+      const body = comment.body.replace(
+        marker,
+        'Current reviewed head: ' +
+          work.revision +
+          '; current verified line: ' +
+          comment.line +
+          '. The original GitHub thread may refer to an earlier revision.\n\n<!-- toolip-finding:' +
+          fingerprint +
+          ' -->'
+      );
+      if (prior.body !== body) {
+        await this.apiRequest(
+          '/repos/' +
+            encodeURIComponent(owner) +
+            '/' +
+            encodeURIComponent(name) +
+            '/pulls/comments/' +
+            prior.id,
+          token,
+          { method: 'PATCH', body: JSON.stringify({ body }) },
+          signal,
+          async (response) => {
+            if (response.status !== 200) {
+              await response.body?.cancel();
+              throw new Error('github-review-reconciliation-failed');
+            }
+            await response.body?.cancel();
+          }
+        );
+      }
+      reconciled++;
+    }
+    if (!(await current()) || signal?.aborted) return 'stale';
+    const publication = {
+      ...review,
+      comments: pending,
+      body:
+        review.body +
+        ' Reconciled existing App-owned inline threads: ' +
+        reconciled +
+        '; new inline comments: ' +
+        pending.length +
+        '. Absent findings remain unresolved unless complete evidence exists.'
+    };
+    await this.apiRequest(
+      endpoint + '/reviews',
+      token,
+      { method: 'POST', body: JSON.stringify(publication) },
+      signal,
+      async (response) => {
+        if (response.status !== 200 && response.status !== 201) {
+          await response.body?.cancel();
+          throw new Error('github-review-publication-failed');
+        }
+        await response.body?.cancel();
+      }
+    );
+    return 'published';
+  }
+
   private async installationToken(
     repository: GitHubAppRepository,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    permission: 'checks' | 'pull_requests' = 'checks'
   ): Promise<string> {
-    const key = `${repository.installationId}:${repository.repositoryId}`;
+    const key =
+      permission +
+      ':' +
+      `${repository.installationId}:${repository.repositoryId}`;
     const cached = this.tokens.get(key);
     if (cached && cached.expiresAt > this.now() + TOKEN_SAFETY_WINDOW_MS)
       return cached.value;
@@ -249,7 +466,7 @@ export class GitHubAppApiClient {
         method: 'POST',
         body: JSON.stringify({
           repository_ids: [repository.repositoryId],
-          permissions: { checks: 'write' }
+          permissions: { [permission]: 'write' }
         })
       },
       signal,
@@ -279,10 +496,10 @@ export class GitHubAppApiClient {
       !isRecord(document.repositories[0]) ||
       document.repositories[0].id !== repository.repositoryId ||
       !isRecord(document.permissions) ||
-      document.permissions.checks !== 'write' ||
+      document.permissions[permission] !== 'write' ||
       Object.entries(document.permissions).some(
-        ([name, permission]) =>
-          name !== 'checks' && !(name === 'metadata' && permission === 'read')
+        ([name, granted]) =>
+          name !== permission && !(name === 'metadata' && granted === 'read')
       )
     )
       throw new Error('github-installation-token-response-invalid');
@@ -316,7 +533,7 @@ export class GitHubAppApiClient {
   private async apiRequest<T>(
     endpoint: string,
     bearer: string,
-    request: { method: 'POST'; body: string },
+    request: { method: 'POST' | 'GET' | 'PATCH'; body?: string },
     signal: AbortSignal | undefined,
     consume: (response: Response, signal: AbortSignal) => Promise<T> | T
   ): Promise<T> {
