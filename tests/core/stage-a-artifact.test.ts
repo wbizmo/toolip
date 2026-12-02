@@ -617,6 +617,8 @@ describe('Stage A current pull request merge identity', () => {
       expectedHeadSha: headSha,
       getPullRequest: async () => ({
         data: {
+          state: 'open',
+          merged: false,
           base: { sha: baseSha },
           head: { sha: headSha },
           merge_commit_sha:
@@ -646,6 +648,8 @@ describe('Stage A current pull request merge identity', () => {
         expectedHeadSha: headSha,
         getPullRequest: async () => ({
           data: {
+            state: 'open',
+            merged: false,
             base: { sha: 'e'.repeat(40) },
             head: { sha: headSha },
             merge_commit_sha: 'f'.repeat(40)
@@ -659,6 +663,85 @@ describe('Stage A current pull request merge identity', () => {
     expect(wait).not.toHaveBeenCalled();
   });
 
+  it('stops polling a PR already squash-merged or closed without producing approval identity', async () => {
+    for (const merged of [true, false]) {
+      const getCommit = vi.fn();
+      const wait = vi.fn();
+      await expect(
+        resolveCurrentPullRequestMergeIdentity({
+          expectedBaseSha: baseSha,
+          expectedHeadSha: headSha,
+          getPullRequest: async () => ({
+            data: {
+              state: 'closed',
+              merged,
+              base: { sha: baseSha },
+              head: { sha: headSha },
+              merge_commit_sha: 'f'.repeat(40)
+            }
+          }),
+          getCommit,
+          wait
+        })
+      ).rejects.toMatchObject({ code: 'STAGE_A_OBSOLETE_PR' });
+      expect(getCommit).not.toHaveBeenCalled();
+      expect(wait).not.toHaveBeenCalled();
+    }
+  });
+
+  it('stops retrying when a pending merge becomes closed', async () => {
+    let reads = 0;
+    const wait = vi.fn(async () => {});
+    const getCommit = vi.fn(async () => ({
+      data: { parents: [{ sha: baseSha }, { sha: 'e'.repeat(40) }] }
+    }));
+    await expect(
+      resolveCurrentPullRequestMergeIdentity({
+        expectedBaseSha: baseSha,
+        expectedHeadSha: headSha,
+        getPullRequest: async () => ({
+          data: {
+            state: ++reads === 1 ? 'open' : 'closed',
+            merged: reads > 1,
+            base: { sha: baseSha },
+            head: { sha: headSha },
+            merge_commit_sha: 'f'.repeat(40)
+          }
+        }),
+        getCommit,
+        wait
+      })
+    ).rejects.toMatchObject({ code: 'STAGE_A_OBSOLETE_PR' });
+    expect(wait).toHaveBeenCalledTimes(1);
+    expect(getCommit).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects missing current state and non-exact merge parents', async () => {
+    const getCommit = vi.fn(async () => ({
+      data: {
+        parents: [{ sha: baseSha }, { sha: headSha }, { sha: 'e'.repeat(40) }]
+      }
+    }));
+    for (const state of [undefined, 'open']) {
+      await expect(
+        resolveCurrentPullRequestMergeIdentity({
+          expectedBaseSha: baseSha,
+          expectedHeadSha: headSha,
+          attempts: 1,
+          getPullRequest: async () => ({
+            data: {
+              state,
+              merged: false,
+              base: { sha: baseSha },
+              head: { sha: headSha },
+              merge_commit_sha: 'f'.repeat(40)
+            }
+          }),
+          getCommit
+        })
+      ).rejects.toThrow();
+    }
+  });
   it('fails closed after a bounded wait if GitHub never refreshes the merge', async () => {
     const wait = vi.fn(async () => {});
     await expect(
@@ -668,6 +751,8 @@ describe('Stage A current pull request merge identity', () => {
         attempts: 3,
         getPullRequest: async () => ({
           data: {
+            state: 'open',
+            merged: false,
             base: { sha: baseSha },
             head: { sha: headSha },
             merge_commit_sha: 'f'.repeat(40)

@@ -35,6 +35,19 @@ export async function resolveCurrentPullRequestMergeIdentity({
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const response = await getPullRequest();
     const pullRequest = response?.data;
+    // A squash merge replaces the synthetic merge with a one-parent commit.
+    // A closed or superseded request cannot authorize Stage B.
+    if (pullRequest?.state === 'closed' || pullRequest?.merged === true)
+      throw Object.assign(
+        new Error(
+          'Stage A request is obsolete: pull request is closed or merged'
+        ),
+        {
+          code: 'STAGE_A_OBSOLETE_PR'
+        }
+      );
+    if (pullRequest?.state !== 'open' || pullRequest?.merged !== false)
+      throw new Error('Current pull request state is unavailable or invalid');
     const baseSha = pullRequest?.base?.sha;
     const headSha = pullRequest?.head?.sha;
     if (baseSha !== expectedBaseSha || headSha !== expectedHeadSha)
@@ -49,8 +62,9 @@ export async function resolveCurrentPullRequestMergeIdentity({
         const parents = commitResponse?.data?.parents;
         if (
           Array.isArray(parents) &&
-          parents.some((parent) => parent?.sha === baseSha) &&
-          parents.some((parent) => parent?.sha === headSha)
+          parents.length === 2 &&
+          parents[0]?.sha === baseSha &&
+          parents[1]?.sha === headSha
         )
           return { baseSha, headSha, mergeSha };
       } catch (error) {
