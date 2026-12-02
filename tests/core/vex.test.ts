@@ -41,6 +41,37 @@ function vulnerabilityFinding(installPath = 'node_modules/example'): Finding {
 }
 
 describe('CycloneDX and OpenVEX integration', () => {
+  it('exports bounded valid aliases and can import and sign the result', () => {
+    const finding = vulnerabilityFinding();
+    finding.metadata = {
+      ...finding.metadata,
+      aliases: [
+        '',
+        'x'.repeat(513),
+        'CVE-2026-12345',
+        ...Array.from(
+          { length: 1002 },
+          (_, i) => 'GHSA-fixture-' + String(i).padStart(4, '0')
+        )
+      ]
+    };
+    const doc = exportOpenVex([finding], {
+      author: 'Fixture',
+      timestamp: '2026-11-06T12:00:00.000Z'
+    });
+    const parsed = parseVexDocument(doc, 'openvex');
+    expect(parsed[0]?.vulnerabilityAliases).toHaveLength(1000);
+    expect(parsed[0]?.vulnerabilityAliases).toContain('CVE-2026-12345');
+    expect(
+      parsed[0]?.vulnerabilityAliases?.every(
+        (a) => a.length > 0 && a.length <= 512
+      )
+    ).toBe(true);
+    const key = generateKeyPairSync('ed25519')
+      .privateKey.export({ type: 'pkcs8', format: 'pem' })
+      .toString();
+    expect(() => signVexDocument(doc, 'openvex', key, 'fixture')).not.toThrow();
+  });
   it('deduplicates identical OpenVEX statements but preserves distinct instances and advisories', () => {
     const first = vulnerabilityFinding();
     const duplicate = { ...first, id: 'duplicate-finding-id' };

@@ -26,7 +26,10 @@ describe('GitHub Action integration contract', () => {
               },
               { ruleId: 'LOCATIONLESS' }
             ],
-            invocations: [{ executionSuccessful: true }]
+            invocations: [
+              { executionSuccessful: true },
+              { executionSuccessful: false }
+            ]
           }
         ]
       };
@@ -40,8 +43,12 @@ describe('GitHub Action integration contract', () => {
       expect(JSON.parse(await readFile(original, 'utf8'))).toEqual(report);
       const candidate = JSON.parse(await readFile(output, 'utf8'));
       expect(candidate.runs[0].results).toEqual([report.runs[0]?.results[0]]);
-      expect(candidate.runs[0].invocations[0]).toMatchObject({
+      expect(candidate.runs[0].invocations[1]).toMatchObject({
         executionSuccessful: false,
+        properties: { githubLocationlessResultsOmitted: 1 }
+      });
+      expect(candidate.runs[0].invocations[0]).toMatchObject({
+        executionSuccessful: true,
         properties: { githubLocationlessResultsOmitted: 1 }
       });
       expect(() =>

@@ -57,7 +57,7 @@ for (const run of report.runs) {
     if (!Array.isArray(run.invocations) || !run.invocations.length)
       throw new Error('Missing SARIF invocation metadata.');
     for (const invocation of run.invocations) {
-      invocation.executionSuccessful = false;
+      // Preserve the actual analysis outcome; upload coverage is recorded separately.
       invocation.properties = {
         ...invocation.properties,
         githubLocationlessResultsOmitted: missing

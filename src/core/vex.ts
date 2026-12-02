@@ -116,7 +116,11 @@ export function exportOpenVex(
     ({ finding, subjectPurl, vulnerabilityId, vulnerabilityIds }) => ({
       vulnerability: {
         name: vulnerabilityId,
-        aliases: vulnerabilityIds.filter((id) => id !== vulnerabilityId)
+        aliases: vulnerabilityIds
+          .filter(
+            (id) => id !== vulnerabilityId && id.length > 0 && id.length <= 512
+          )
+          .slice(0, 1000)
       },
       products: [{ '@id': subjectPurl }],
       status: 'affected',

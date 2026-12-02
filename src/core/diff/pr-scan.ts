@@ -1037,6 +1037,9 @@ export async function scanPullRequestDiff(
       }
     }
   }
+  const executionIntroduced: Finding[] = [];
+  const executionFixed: Finding[] = [];
+  let executionUnchanged = 0;
   let executionGraph: PrScanResult['executionGraph'];
   if (changes.length > 0) {
     try {
@@ -1061,10 +1064,59 @@ export async function scanPullRequestDiff(
       // A missing input is not evidence that a prior finding was fixed.
       // Report complete current results separately even if the comparison is incomplete.
       if (complete) {
-        for (const finding of before.findings)
-          baseline.set('malicious\0' + finding.id, finding);
-        for (const finding of after.findings)
-          current.set('malicious\0' + finding.id, finding);
+        // Equal IDs identify a trace, not a unique entrypoint occurrence.
+        // Match exact risk buckets first, then pair remaining occurrences in
+        // descending risk order; newly added or escalated occurrences gate.
+        const risk = (f: Finding): number =>
+          ['info', 'low', 'medium', 'high', 'critical'].indexOf(f.severity) *
+            6 +
+          ['low', 'medium', 'high'].indexOf(f.confidence) * 2 +
+          Number(f.metadata?.automatic === true);
+        const group = (findings: readonly Finding[]) => {
+          const groups = new Map<string, Map<number, Finding[]>>();
+          for (const finding of findings) {
+            const buckets =
+              groups.get(finding.id) ?? new Map<number, Finding[]>();
+            const rank = risk(finding);
+            const bucket = buckets.get(rank) ?? [];
+            bucket.push(finding);
+            buckets.set(rank, bucket);
+            groups.set(finding.id, buckets);
+          }
+          return groups;
+        };
+        const oldGroups = group(before.findings);
+        const newGroups = group(after.findings);
+        for (const id of new Set([...oldGroups.keys(), ...newGroups.keys()])) {
+          const old = oldGroups.get(id) ?? new Map<number, Finding[]>();
+          const next = newGroups.get(id) ?? new Map<number, Finding[]>();
+          const unmatchedBefore: Finding[] = [];
+          const unmatchedAfter: Finding[] = [];
+          for (const rank of [...new Set([...old.keys(), ...next.keys()])].sort(
+            (a, b) => b - a
+          )) {
+            const previous = old.get(rank) ?? [];
+            const latest = next.get(rank) ?? [];
+            const common = Math.min(previous.length, latest.length);
+            executionUnchanged += common;
+            unmatchedBefore.push(...previous.slice(common));
+            unmatchedAfter.push(...latest.slice(common));
+          }
+          const paired = Math.min(
+            unmatchedBefore.length,
+            unmatchedAfter.length
+          );
+          for (let index = 0; index < paired; index++) {
+            const previous = unmatchedBefore[index];
+            const latest = unmatchedAfter[index];
+            if (!previous || !latest)
+              throw new Error('Invalid occurrence comparison.');
+            if (risk(latest) > risk(previous)) executionIntroduced.push(latest);
+            else executionUnchanged++;
+          }
+          executionFixed.push(...unmatchedBefore.slice(paired));
+          executionIntroduced.push(...unmatchedAfter.slice(paired));
+        }
       }
     } catch (error) {
       if (signal?.aborted) throw error;
@@ -1082,9 +1134,11 @@ export async function scanPullRequestDiff(
   const fixed = [...baseline]
     .filter(([key]) => !current.has(key))
     .map(([, finding]) => finding);
-  const unchangedCount = [...current.keys()].filter((key) =>
-    baseline.has(key)
-  ).length;
+  introduced.push(...executionIntroduced);
+  fixed.push(...executionFixed);
+  const unchangedCount =
+    [...current.keys()].filter((key) => baseline.has(key)).length +
+    executionUnchanged;
   const changedLineRanges = parseChangedLineRanges(lineOutput);
   const inlineReviewComments: SafeInlineReviewComment[] = [];
   let eligibleInlineReviewComments = 0;

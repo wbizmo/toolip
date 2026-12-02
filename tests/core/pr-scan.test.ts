@@ -52,6 +52,54 @@ async function createRepo(): Promise<string> {
 }
 
 describe('pull request changed-file security scan', () => {
+  it('preserves repeated execution occurrences and detects automatic risk escalation', async () => {
+    const root = await createRepo();
+    await mkdir(path.join(root, '.vscode'));
+    const task = (label: string, runOn: string) => ({
+      label,
+      command: 'node -e "eval(atob(encoded))"',
+      runOptions: { runOn }
+    });
+    const commitTasks = async (tasks: ReturnType<typeof task>[]) => {
+      await writeFile(
+        path.join(root, '.vscode/tasks.json'),
+        JSON.stringify({ tasks })
+      );
+      git(root, 'add', '--all');
+      git(root, 'commit', '-qm', 'inert tasks fixture');
+      return git(root, 'rev-parse', 'HEAD');
+    };
+    const base = await commitTasks([task('one', 'default')]);
+    const repeated = await commitTasks([
+      task('one', 'default'),
+      task('two', 'default')
+    ]);
+    const duplicate = await scanPullRequestDiff(root, base, repeated);
+    expect(duplicate.executionGraph?.state).toBe('complete');
+    expect(
+      duplicate.executionGraph?.headFindings.filter(
+        (f) => f.ruleId === 'TLP-MAL-001'
+      )
+    ).toHaveLength(2);
+    expect(
+      duplicate.introduced.filter((f) => f.ruleId === 'TLP-MAL-001')
+    ).toHaveLength(1);
+    const escalated = await commitTasks([
+      task('one', 'folderOpen'),
+      task('two', 'default')
+    ]);
+    const risk = await scanPullRequestDiff(root, repeated, escalated);
+    expect(risk.introduced.filter((f) => f.ruleId === 'TLP-MAL-001')).toEqual([
+      expect.objectContaining({ severity: 'high' })
+    ]);
+    expect(risk.fixed.filter((f) => f.ruleId === 'TLP-MAL-001')).toHaveLength(
+      0
+    );
+    const downgrade = await scanPullRequestDiff(root, escalated, repeated);
+    expect(
+      downgrade.introduced.filter((f) => f.ruleId === 'TLP-MAL-001')
+    ).toHaveLength(0);
+  });
   it('traces a changed entrypoint through unchanged committed files and never reads a dirty payload', async () => {
     const root = await createRepo();
     await writeFile(path.join(root, 'init'), 'eval(atob(encoded));\n');
