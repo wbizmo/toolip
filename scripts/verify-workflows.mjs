@@ -86,6 +86,20 @@ for (const file of files) {
         'Stage A must rescan edited pull request metadata so stale approval evidence cannot be reused'
       );
     const scanJob = doc.jobs?.scan;
+    if (
+      !(doc.on?.pull_request_target?.types ?? []).includes('closed') ||
+      doc.concurrency?.group !==
+        ['stage-a-pr-', '$', '{{ github.event.pull_request.number }}'].join(
+          ''
+        ) ||
+      doc.concurrency?.['cancel-in-progress'] !== true ||
+      scanJob?.if !==
+        "github.event.action != 'closed' && github.event.pull_request.state == 'open'"
+    )
+      fail(
+        file,
+        'Stage A must cancel superseded PR runs and never scan a closed PR'
+      );
     const stageASteps = scanJob?.steps ?? [];
     const checkoutSteps = Object.values(doc.jobs ?? {})
       .flatMap((job) => job.steps ?? [])
@@ -125,6 +139,34 @@ for (const file of files) {
     const writerIndex = stageASteps.findIndex((step) =>
       String(step.run ?? '').includes('scripts/write-stage-a-artifact.mjs')
     );
+    const revalidationIndex = stageASteps.findIndex(
+      (step) =>
+        step.name === 'Revalidate live PR identity before publishing approval'
+    );
+    const revalidationScript = String(
+      stageASteps[revalidationIndex]?.with?.script ?? ''
+    );
+    if (
+      revalidationIndex <= scannerIndex ||
+      revalidationIndex !== writerIndex - 1 ||
+      !stageASteps[revalidationIndex]?.uses?.startsWith(
+        'actions/github-script@'
+      ) ||
+      !revalidationScript.includes("pr.state !== 'open'") ||
+      !revalidationScript.includes('pr.merged !== false') ||
+      !revalidationScript.includes(
+        'pr.merge_commit_sha !== identity.mergeSha'
+      ) ||
+      !revalidationScript.includes('pr.base.sha !== identity.baseSha') ||
+      !revalidationScript.includes('pr.head.sha !== identity.headSha') ||
+      !revalidationScript.includes(
+        'pr.body !== context.payload.pull_request.body'
+      )
+    )
+      fail(
+        file,
+        'Stage A must revalidate live PR identity immediately before approval publication'
+      );
     const inertInstallIndexes = stageASteps.flatMap((step, index) =>
       typeof step.run === 'string' && /\bnpm\s+ci\b/u.test(step.run)
         ? [index]
