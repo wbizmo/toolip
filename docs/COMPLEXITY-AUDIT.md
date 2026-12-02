@@ -1407,3 +1407,153 @@ reference-work cap. Traversal marks dynamic JavaScript, Python, and PowerShell
 process launch patterns unknown. The focused suite passes 84 tests. Full-suite
 verification could not complete in this runtime because process creation
 failed with `EAGAIN`; no new benchmark was captured for this follow-up.
+
+## December 2, 2026 — Batch 09 implementation acceptance
+
+Source reference: `25e4345d6a47823071aec7a6e1ab8b779996e3d6`. The runtime source is unchanged
+from the #145 implementation merge. This section reconciles the original
+#40 defects, the bounded source census above, and the final in-batch #86
+measurements. Historical findings and limitations above remain part of the
+record. It is not a guarantee of worst-case linearity for arbitrary programs
+or a final release qualification.
+
+### Original defects and regression evidence
+
+- **Secret positions:** `src/core/secret-utils.ts` computes line starts once
+  and advances a monotonic cursor for ordered matches. The location stage
+  changes from O(B × M) prefix scans to O(B + M + returned match bytes), or
+  O(B + M log L) for indexed individual lookups over L line starts. Additional
+  storage is O(L + M + returned match bytes). Regex matching is separate.
+  `tests/core/secret-utils.test.ts` and
+  `tests/core/secret-utils-fuzz.test.ts` cover position equivalence and
+  adversarial input. The previous 10k-line 2k-match baseline was 396.57 ms,
+  versus 8.94 ms after correction; the optimized 50k-line sample was 38.52 ms.
+- **Dependency graph:** `src/core/dependency-tree.ts` marks on enqueue,
+  uses sets for adjacency, and visits shared nodes once. Expected traversal
+  time is O(V + E), with O(V) extra queue/visited space and O(V + E)
+  adjacency. The deterministic 131,072-edge fixture in
+  `tests/dependency-tree.test.ts` asserts 768 unique enqueues and a
+  vertex-bounded queue. Cyclic paths use bounded iterative traversal.
+- **SBOM:** `src/core/sbom/generate.ts` builds adjacency sets, replacing
+  repeated linear membership checks (previously O(sum of squared degrees)).
+  Expected insertion is O(E); sorting adds O(V log V + sum of
+  d log d for adjacency degree d). Space is O(V + E + output bytes).
+  Exact component identities and stable serialized order remain required.
+- **Discovery and reuse:** `src/core/file-walker.ts` streams candidates
+  and enforces the file cap during enumeration. Snapshot/reader budgets
+  precede retained content growth. `src/application/project-snapshot.ts`,
+  `src/application/security-scorecard.ts` and
+  `src/core/security-doctor.ts` share captured inputs and reuse inventory
+  where supported. Expected discovery and digest work is
+  O(F log F + B + path bytes); peak retained state is
+  O(F + B + path bytes + inventory). Snapshot and scorecard regression
+  suites test ordering, invalidation, coverage and reuse. No claim is made
+  that a distinct Git or external-provider operation has zero additional I/O.
+
+### Source-path bounds and residual qualifications
+
+The earlier source census covers AST and resolver indexing, scheduler,
+bounded I/O, caches and output limits. The following consolidates the
+additional integration paths and #145 changes, using expected hash-table
+costs explicitly. If hashing degenerates, a map/set operation can require
+linear work in its key population; none of the expected bounds is a
+deterministic language-runtime guarantee.
+
+- **Git discovery, staged blobs and history:** `src/core/git/staged-index.ts`,
+  `src/core/git/safe-git.ts` and
+  `src/analyzers/git-history/analyzer.ts` parse bounded Git records, batch
+  distinct blob identities and stream history lines. Local parsing is
+  O(B + F) plus historical regex matching and emitted findings; peak
+  state is O(B + F + R) for retained batches, or O(line buffer + R)
+  for the history stream. External Git cost, rename detection and
+  regex behavior are separately input-dependent; command byte/deadline
+  limits apply rather than a claimed Git complexity theorem.
+- **AST, authorization, taint and reachability:** component planning in
+  `src/analyzers/ast/source-analysis.ts` indexes source bytes and
+  import relationships. Expected preprocessing is O(B + F + E),
+  plus deterministic ordering O(F log F + adjacency sorting).
+  The aggregate planning limit is 128 MiB, the connected Program limit
+  64 MiB, and the file limit 250,000; traversal depth 512, AST nodes
+  one million, interprocedural work eight million. Compiler type-checker
+  time is not proven linear. Peak includes captured source, graph,
+  compiler nodes and symbol tables of the largest retained component,
+  worker clone buffers and result/cache bytes. Worker limits do not
+  impose a process-wide RSS ceiling.
+- **Resolvers, license and vulnerability intelligence:** the indexed
+  lockfile/ecosystem candidate joins and explicit candidate-work limits
+  above replace repeated package and workspace scans. Parsing and
+  graph construction retain O(B + V + E + warnings). Deterministic graph
+  digest sorting adds O(V log V + E log E + serialized bytes).
+  OSV hydration in `src/providers/osv/client.ts` requests each distinct
+  advisory stub once (up to 2,048), with cancellation, deadline and
+  aggregate response cap. Local expected work is O(query records +
+  advisory incidences + response bytes); peak includes query results,
+  hydrated advisory map and response bytes. Network latency and
+  semver/marker evaluation are not constant-time. License/provenance
+  providers retain their separate response, retry and concurrency limits.
+- **Docker and IaC:** the Docker stage graph and bounded ARG expansion
+  retain O(B + V + E + expanded bytes), with expanded bytes capped at
+  8 MiB. IaC parsing retains its bounded input, flattened values and
+  findings; parsing/traversal is proportional to visited nodes and
+  rule checks, not a claim about all YAML alias or regex behavior.
+  Unsupported inputs must remain incomplete.
+- **Malicious execution analysis and PR diff:**
+  `src/analyzers/malicious-content/analyzer.ts` caps reference work at
+  100,000 and reported trace length at 64. `src/core/diff/pr-scan.ts`
+  limits execution candidates to 20,000 per tree, file bytes to 2 MiB
+  and total blob bytes to 64 MiB per tree. Base and head are processed
+  sequentially. Expected occurrence indexing and matching is O(R)
+  over findings with a constant number of risk buckets, plus parsing,
+  graph traversal and analyzer-specific work. Peak includes the
+  changed blobs, one execution-tree snapshot and both finding sets.
+  Incomplete comparisons cannot establish fixed findings.
+- **VEX and npm attestation:** `src/core/vex.ts` indexes assessments
+  and exact subject identities. Time includes flattened alias
+  incidences A (not just serialized input bytes), O(A + R + assessment
+  count) expected indexing and deterministic sorting. Assessment count
+  is capped at 50,000 and merged aliases at 1,000 per key. Peak includes
+  parsed input, assessment/alias indexes and signature serialization.
+  High product/alias fan-out warrants independent resource profiling.
+  `src/core/npm-package-attestation.ts` uses tar v8 pull parsing,
+  bounded decompression, entry counts and one manifest buffer; local
+  traversal is O(unpacked bytes + entries), with peak including the
+  compressed input and capped decompressed archive. Neither signature
+  verification nor artifact integrity proves benign content.
+- **Policy, plugins and signatures:** policy suppressions are indexed
+  by rule; matching cost includes each candidate suppression's path
+  test. The conservative bound is O(R × K × path-match cost), not
+  O(R), for K suppressions concentrated on one rule. Signed WASM
+  plugins cap module at 8 MiB, input at 8 MiB, output at 1 MiB,
+  memory at 256 pages and timeout at 10 seconds. Runtime execution
+  cost is bounded by isolation/deadline, not a static linearity claim.
+  Canonical signatures include bounded serialized bytes and key sorting.
+- **Watch, storage, output and service:** watch discovery is iterative;
+  directory reconciliation/removal can scan the active watcher set,
+  so a burst of Q reconciliations over D active watches can cost
+  O(Q × D), with at most 50,000 watches and coalesced pending work.
+  The concurrent-service model above accounts for overlapping scans,
+  queues, bodies and cache state. History, vault, delivery journal,
+  MCP and report output retain their explicit byte/entry limits.
+  Atomic file rewrites cost O(persisted bytes); vault cryptographic
+  KDF work is separately parameterized. MCP output and report
+  materialization add result bytes and temporary serialization buffers.
+  GitHub App snapshots and upgrade PRs include bounded repository
+  traversal and external process/network work, rather than a
+  deterministic bound for external package-manager execution.
+
+### Measurement and phase decision
+
+The 45-row 2 KiB campaign linked from the new benchmark entry below
+completed every file and planted finding with zero provider calls.
+The earlier dimensional campaign passed control, symbol, rule, density
+and six platform retention/fuzz cells; the corrected byte profile
+completed in the subsequent hosted rerun. Main CI at #145 passed all
+six supported platform cells and the isolated packed artifact.
+
+The original #40 implementation and in-batch evidence are accepted for
+Batches 07–16 under the owner's explicit closure direction. Residual
+high-fan-out VEX/policy/watcher work, whole-process memory qualification,
+later-batch re-audit, and immutable-candidate comparison and stress
+testing remain final-release obligations under #55 and #110. These
+limitations are not marked as verified, and no numeric universal RSS
+or speed ceiling is inferred. No npm publication is authorized.
