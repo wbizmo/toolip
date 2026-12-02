@@ -111,6 +111,8 @@ export type PolicyTrust = {
   source: 'repository' | 'user-config' | 'signed';
   /** Stable signer and envelope identity; required for privileged policy. */
   identity?: string;
+  /** When layers are merged, only these signed organization rules may weaken a finding. */
+  privilegedRuleIds?: readonly string[];
 };
 export type PolicyDecision =
   'pass' | 'fail' | 'incomplete' | 'misconfigured' | 'error';
@@ -216,7 +218,12 @@ export function mergePolicyLayers(
       suppressions: trusted ? organization.policy.suppressions : []
     },
     trust: trusted
-      ? organization.trust
+      ? {
+          ...organization.trust,
+          privilegedRuleIds: Object.freeze(
+            Object.keys(organizationRules).sort()
+          )
+        }
       : { trusted: false, source: 'repository' }
   };
 }
@@ -482,6 +489,9 @@ export function evaluatePolicyAsCode(input: {
       : configuredMinimumSeverity
     : (requestedMinimumSeverity ?? configuredMinimumSeverity);
   const minimum = order[effectiveMinimumSeverity];
+  const privilegedRuleIds = trust.privilegedRuleIds
+    ? new Set(trust.privilegedRuleIds)
+    : undefined;
   const kept: Finding[] = [];
   const suppressed: string[] = [];
   const selectedRuleSets = policy.ruleSets ?? ['all'];
@@ -527,7 +537,9 @@ export function evaluatePolicyAsCode(input: {
       continue;
     }
     const rule = policy.rules[finding.ruleId];
-    if (rule?.enabled === false && trust.trusted) continue;
+    const privilegedRule =
+      trust.trusted && (privilegedRuleIds?.has(finding.ruleId) ?? true);
+    if (rule?.enabled === false && privilegedRule) continue;
     const file = finding.location?.file ?? '';
     const expires = trust.trusted
       ? (suppressionsByRule.get(finding.ruleId) ?? []).find(
@@ -542,7 +554,7 @@ export function evaluatePolicyAsCode(input: {
     const requested = rule?.severity;
     const adjustedSeverity =
       requested &&
-      (trust.trusted || order[requested] <= order[finding.severity])
+      (privilegedRule || order[requested] <= order[finding.severity])
         ? requested
         : finding.severity;
     const adjusted = { ...finding, severity: adjustedSeverity };
@@ -596,7 +608,13 @@ export function evaluatePolicyAsCode(input: {
           policy,
           effectiveMinimumSeverity,
           trust: trust.trusted
-            ? { source: trust.source, identity: trust.identity ?? null }
+            ? {
+                source: trust.source,
+                identity: trust.identity ?? null,
+                ...(privilegedRuleIds
+                  ? { privilegedRuleIds: [...privilegedRuleIds].sort() }
+                  : {})
+              }
             : { source: trust.source, identity: null }
         })
       )

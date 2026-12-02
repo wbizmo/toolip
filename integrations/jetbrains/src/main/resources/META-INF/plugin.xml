@@ -1,0 +1,22 @@
+<idea-plugin>
+  <id>xyz.zivoralabs.toolip</id>
+  <name>Toolip Security</name>
+  <vendor url="https://www.zivoralabs.xyz">Zivora Labs</vendor>
+  <description>Local Toolip document diagnostics. Project policy is not evaluated by editor diagnostics.</description>
+  <depends>com.intellij.modules.platform</depends>
+  <extensions defaultExtensionNs="com.intellij">
+    <externalAnnotator language="JavaScript" implementationClass="xyz.zivoralabs.toolip.ToolipAnnotator"/>
+    <externalAnnotator language="TypeScript" implementationClass="xyz.zivoralabs.toolip.ToolipAnnotator"/>
+  </extensions>
+  <actions>
+    <action id="Toolip.Configure" class="xyz.zivoralabs.toolip.ConfigureToolip" text="Configure Toolip Local Analyzer">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+    </action>
+    <action id="Toolip.PRContext" class="xyz.zivoralabs.toolip.ReviewContextAction" text="Inspect Toolip PR Context">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+    </action>
+    <action id="Toolip.PolicyEvidence" class="xyz.zivoralabs.toolip.VerifyPolicyAction" text="Verify Toolip Policy Evidence">
+      <add-to-group group-id="ToolsMenu" anchor="last"/>
+    </action>
+  </actions>
+</idea-plugin>

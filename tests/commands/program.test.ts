@@ -13,6 +13,7 @@ const expectedCommands = [
   'diff',
   'docker-scan',
   'doctor',
+  'editor-diagnostics',
   'git-audit',
   'git-history',
   'github-app',
@@ -26,6 +27,7 @@ const expectedCommands = [
   'mcp',
   'monorepo',
   'npm-attestation',
+  'notify',
   'package-health',
   'policy',
   'pr-scan',
@@ -57,7 +59,8 @@ describe('Toolip CLI composition', () => {
 
   it.each([
     ['vault', ['init', 'set', 'get', 'list', 'delete', 'export']],
-    ['hook', ['install']],
+    ['hook', ['install', 'uninstall']],
+    ['notify', ['send']],
     ['intelligence', ['snapshot']],
     ['sbom', ['verify']],
     ['npm-attestation', ['create', 'verify']],
@@ -120,7 +123,10 @@ describe('Toolip CLI composition', () => {
     const command = createProgram().commands.find(
       (item) => item.name() === 'report'
     );
-    expect(command?.commands.map((item) => item.name())).toEqual(['verify']);
+    expect(command?.commands.map((item) => item.name())).toEqual([
+      'verify',
+      'badge'
+    ]);
     expect(
       command?.commands
         .find((item) => item.name() === 'verify')

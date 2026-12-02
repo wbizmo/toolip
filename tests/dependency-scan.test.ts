@@ -1,3 +1,5 @@
+import { generateKeyPairSync } from 'node:crypto';
+import { AdvisorySnapshotCache } from '../src/providers/intelligence/snapshot-cache.js';
 import { describe, expect, it, vi } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
@@ -636,4 +638,83 @@ describe('scanDependencies', () => {
       await rm(root, { recursive: true, force: true });
     }
   });
+});
+
+it('reuses only fresh, authenticated npm health in offline mode without a registry call', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-offline-health-'));
+  try {
+    const project = path.join(root, 'project');
+    await (await import('node:fs/promises')).mkdir(project);
+    await writeFile(
+      path.join(project, 'package.json'),
+      JSON.stringify({ name: 'fixture', dependencies: { example: '1.2.0' } })
+    );
+    await writeFile(
+      path.join(project, 'package-lock.json'),
+      JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          '': {
+            name: 'fixture',
+            version: '1.0.0',
+            dependencies: { example: '1.2.0' }
+          },
+          'node_modules/example': {
+            version: '1.2.0',
+            ...publicNpmSource('example', '1.2.0')
+          }
+        }
+      })
+    );
+    const { scanDependencies } = await import('../src/core/dependency-scan.js');
+    const key = generateKeyPairSync('ed25519');
+    const file = path.join(root, 'snapshot.json');
+    const signing = await AdvisorySnapshotCache.open(file, {
+      signingPrivateKeyPem: key.privateKey
+        .export({ type: 'pkcs8', format: 'pem' })
+        .toString(),
+      signingKeyId: 'test-health'
+    });
+    const online = await scanDependencies(project, { providerCache: signing });
+    expect(online.coverage.state).toBe('complete');
+    await signing.flush();
+    const publicKey = key.publicKey
+      .export({ type: 'spki', format: 'pem' })
+      .toString();
+    const verified = await AdvisorySnapshotCache.open(file, {
+      trustedPublicKeyPem: publicKey,
+      trustedKeyId: 'test-health',
+      requireSignature: true
+    });
+    const calls = analyzePackageMock.mock.calls.length;
+    const result = await scanDependencies(project, {
+      offline: true,
+      providerCache: verified
+    });
+    expect(result.coverage.state).toBe('complete');
+    expect(result.packages).toEqual(online.packages);
+    expect(analyzePackageMock.mock.calls.length).toBe(calls);
+    const unsigned = await AdvisorySnapshotCache.open(file);
+    expect(
+      (
+        await scanDependencies(project, {
+          offline: true,
+          providerCache: unsigned
+        })
+      ).coverage.state
+    ).not.toBe('complete');
+    const stale = await AdvisorySnapshotCache.open(file, {
+      trustedPublicKeyPem: publicKey,
+      trustedKeyId: 'test-health',
+      requireSignature: true,
+      now: () => new Date(Date.now() + 31 * 86400000)
+    });
+    expect(
+      (await scanDependencies(project, { offline: true, providerCache: stale }))
+        .coverage.state
+    ).not.toBe('complete');
+    expect(analyzePackageMock.mock.calls.length).toBe(calls);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

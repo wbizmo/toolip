@@ -1,8 +1,13 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadGitHubAppConfiguration } from '../../src/commands/github-app.js';
+import {
+  loadGitHubAppConfiguration,
+  resolveReviewComparisonBase,
+  assertReviewLedgerSeparation
+} from '../../src/commands/github-app.js';
 
 const roots: string[] = [];
 
@@ -96,4 +101,50 @@ describe('GitHub App local configuration', () => {
       'bounded regular file'
     );
   });
+});
+
+it('uses the common ancestor, not the advanced base branch tip', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-pr-mergebase-'));
+  roots.push(root);
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-C', root, ...args], { encoding: 'utf8' }).trim();
+  git('init', '-q');
+  git('config', 'user.name', 'Fixture');
+  git('config', 'user.email', 'fixture@example.invalid');
+  await writeFile(path.join(root, 'base.ts'), 'export const base=1;');
+  git('add', '.');
+  git('commit', '-qm', 'ancestor');
+  const common = git('rev-parse', 'HEAD');
+  git('checkout', '-qb', 'feature');
+  await writeFile(path.join(root, 'feature.ts'), 'export const feature=1;');
+  git('add', '.');
+  git('commit', '-qm', 'feature');
+  const head = git('rev-parse', 'HEAD');
+  git('checkout', '-qb', 'advanced', common);
+  await writeFile(path.join(root, 'base.ts'), 'export const base=2;');
+  git('add', '.');
+  git('commit', '-qm', 'advanced');
+  expect(
+    await resolveReviewComparisonBase(
+      root,
+      git('rev-parse', 'HEAD'),
+      head,
+      new AbortController().signal
+    )
+  ).toBe(common);
+});
+it('allows an unavailable unrelated checkout but refuses a ledger inside it', async () => {
+  const root = await realpath(
+    await mkdtemp(path.join(os.tmpdir(), 'toolip-review-ledger-'))
+  );
+  roots.push(root);
+  const missing = path.join(root, 'missing-checkout');
+  const state = path.join(root, 'state');
+  await mkdir(state);
+  await expect(
+    assertReviewLedgerSeparation(missing, path.join(state, 'reviews'))
+  ).resolves.toBeUndefined();
+  await expect(
+    assertReviewLedgerSeparation(missing, path.join(missing, 'reviews'))
+  ).rejects.toThrow('outside target');
 });

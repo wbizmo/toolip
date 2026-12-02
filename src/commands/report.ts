@@ -1,4 +1,5 @@
 import type { Command } from 'commander';
+import { createStatusBadge, renderStatusBadge } from '../core/status-badge.js';
 import { ToolipError } from '../errors/toolip-error.js';
 import { readPemKeyFile } from '../core/secure-key-file.js';
 import type { ToolipReport } from '../core/report.js';
@@ -132,6 +133,80 @@ export function registerReportCommand(program: Command): void {
         });
         console.log(serializeJsonOutputBounded(result));
         if (result.status !== 'verified') process.exitCode = 2;
+      }
+    );
+
+  report
+    .command('badge <file>')
+    .description(
+      'Generate an offline badge from independently pinned signed policy evidence.'
+    )
+    .requiredOption(
+      '--trust-store <file>',
+      'Operator-controlled evidence trust store.'
+    )
+    .requiredOption('--key-id <id>', 'Expected trusted signer.')
+    .requiredOption('--commit <sha>', 'Expected full Git commit.')
+    .requiredOption(
+      '--policy-sha256 <digest>',
+      'Expected trusted policy decision digest.'
+    )
+    .requiredOption(
+      '--scanner-artifact-sha256 <digest>',
+      'Expected reviewed scanner artifact digest.'
+    )
+    .requiredOption(
+      '--source-tree-sha256 <digest>',
+      'Expected captured source-tree digest.'
+    )
+    .option('--project-root <path>', 'Scanned project root.', process.cwd())
+    .option('--format <format>', 'svg or json', 'svg')
+    .action(
+      async (
+        file: string,
+        options: {
+          trustStore: string;
+          keyId: string;
+          commit: string;
+          policySha256: string;
+          scannerArtifactSha256: string;
+          sourceTreeSha256: string;
+          projectRoot: string;
+          format: string;
+        }
+      ) => {
+        if (options.format !== 'svg' && options.format !== 'json')
+          throw new ToolipError('Badge format must be svg or json.', {
+            code: 'BADGE_FORMAT_INVALID',
+            exitCode: 1
+          });
+        const now = Date.now();
+        const store = await readEvidenceTrustStore(
+          options.trustStore,
+          options.projectRoot
+        );
+        const trust = resolveEvidenceTrust(store, options.keyId, now);
+        const badge = createStatusBadge(await readReport(file), {
+          ...trust,
+          now,
+          maxAgeMs: Math.min(trust.maxAgeMs, 90 * 86400000),
+          expectedCommit: options.commit,
+          expectedPolicySha256: options.policySha256,
+          expectedScannerArtifactSha256: options.scannerArtifactSha256,
+          expectedSourceTreeSha256: options.sourceTreeSha256
+        });
+        process.stdout.write(
+          options.format === 'svg'
+            ? renderStatusBadge(badge)
+            : `${serializeJsonOutputBounded(badge)}\n`
+        );
+        if (badge.state !== 'policy-passing')
+          process.exitCode =
+            badge.state === 'findings'
+              ? 2
+              : badge.state === 'incomplete'
+                ? 3
+                : 1;
       }
     );
 }

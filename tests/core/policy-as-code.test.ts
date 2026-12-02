@@ -306,6 +306,70 @@ describe('versioned policy-as-code evaluation', () => {
     expect(result.suppressed).toEqual(['org-suppression']);
   });
 
+  it('does not let unsigned repository rules borrow signed organization authority', () => {
+    const repository: PolicyAsCode = {
+      version: 1,
+      rules: { R1: { severity: 'info' }, R2: { severity: 'critical' } },
+      suppressions: []
+    };
+    const organization: PolicyLayer = {
+      policy: {
+        version: 1,
+        minimumSeverity: 'high',
+        ruleSets: ['all'],
+        rules: {},
+        suppressions: []
+      },
+      trust: { trusted: true, source: 'signed', identity: 'verified-org' }
+    };
+    const merged = mergePolicyLayers(repository, organization);
+    const result = evaluatePolicyAsCode({
+      ...merged,
+      findings: [finding, { ...finding, id: 'f-2', ruleId: 'R2' }],
+      analysisState: 'complete'
+    });
+    expect(result.decision).toBe('fail');
+    expect(result.findings.map((item) => item.severity)).toEqual([
+      'high',
+      'critical'
+    ]);
+  });
+
+  it('honors only explicit signed per-rule exceptions and binds their authority into the digest', () => {
+    const repository: PolicyAsCode = {
+      version: 1,
+      rules: { R1: { severity: 'info' }, R2: { severity: 'info' } },
+      suppressions: []
+    };
+    const organization: PolicyLayer = {
+      policy: {
+        version: 1,
+        minimumSeverity: 'high',
+        ruleSets: ['all'],
+        rules: { R1: { severity: 'info' } },
+        suppressions: []
+      },
+      trust: { trusted: true, source: 'signed', identity: 'verified-org' }
+    };
+    const findings = [finding, { ...finding, id: 'f-2', ruleId: 'R2' }];
+    const explicit = evaluatePolicyAsCode({
+      ...mergePolicyLayers(repository, organization),
+      findings,
+      analysisState: 'complete'
+    });
+    const absent = evaluatePolicyAsCode({
+      ...mergePolicyLayers(repository, {
+        ...organization,
+        policy: { ...organization.policy, rules: {} }
+      }),
+      findings,
+      analysisState: 'complete'
+    });
+    expect(explicit.findings.map((item) => item.ruleId)).toEqual(['R2']);
+    expect(absent.findings.map((item) => item.ruleId)).toEqual(['R1', 'R2']);
+    expect(explicit.policySha256).not.toBe(absent.policySha256);
+  });
+
   it('requires a valid unexpired Ed25519 organization envelope and trusted issuer', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-org-policy-'));
     temporaryRoots.push(root);

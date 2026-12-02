@@ -1,5 +1,13 @@
 # Batches 07–16 implementation ledger
 
+## Current delivery checkpoint — 2026-12-02
+
+See the [current implementation status](V3.2.1-IMPLEMENTATION-STATUS.md#current-delivery-checkpoint--2026-12-02) and [master epic #88](https://github.com/wbizmo/toolip/issues/88). Batches 00–16 are merged; Batch 17 is in progress (0/15 closed). The remaining sequence is 17 → 18 → 18A → 19. The historical planning evidence below does not represent live issue status. No v3.2.1 release is authorized.
+
+## Archived planning and evidence
+
+The material below is preserved for audit and describes earlier checkpoints. Statements about open issues, draft PRs, counts or release sequencing below are historical, not current status.
+
 This ledger is deliberately conservative. A passing general test suite does not
 complete an issue. Mark an issue complete only after its live acceptance list,
 positive/negative/adversarial tests, production integration and required

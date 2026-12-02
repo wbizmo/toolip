@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { AnalyzerCache } from '../contracts/analyzer.js';
 import { mapConcurrent } from '../application/concurrency.js';
 import { coverageOf, type AnalysisCoverage } from '../contracts/analysis.js';
 import type { Finding } from '../contracts/finding.js';
@@ -35,6 +37,9 @@ export type DependencyScanOptions = {
   concurrency?: number;
   /** Disable registry lookups; unavailable package-health facts stay unknown. */
   offline?: boolean;
+  /** Operator-signed provider facts, keyed by exact package/version/registry. */
+  providerCache?: AnalyzerCache;
+  maxProviderAgeMs?: number;
   /** Explicitly permit public-registry metadata requests for scoped packages. */
   allowPublicScope?: boolean;
   /** Immutable captured lockfile and manifest contents from the shared scan snapshot. */
@@ -220,6 +225,79 @@ async function readDependencyScanInputs(
   return { ...inputs, cacheHit: false };
 }
 
+const healthSchema = z
+  .object({
+    name: z.string().min(1).max(512),
+    installedVersion: z.string().min(1).max(256),
+    latestVersion: z.string().min(1).max(256).nullable(),
+    outdated: z.boolean(),
+    deprecated: z.boolean(),
+    maintainers: z.number().int().nonnegative().safe(),
+    publishedAt: z
+      .string()
+      .max(64)
+      .refine((value) => Number.isFinite(Date.parse(value)))
+      .nullable(),
+    ageInDays: z.number().int().nonnegative().safe().nullable(),
+    downloads: z.number().int().nonnegative().safe().nullable(),
+    riskScore: z.number().finite().min(0).max(100)
+  })
+  .strict();
+
+function packageHealthCacheKey(dependency: DependencyInfo): string {
+  return (
+    'npm-health:v1:' +
+    createHash('sha256')
+      .update(
+        JSON.stringify([
+          dependency.name,
+          dependency.version,
+          dependency.registry
+        ])
+      )
+      .digest('hex')
+  );
+}
+
+async function readVerifiedHealth(
+  dependency: DependencyInfo,
+  options: DependencyScanOptions
+): Promise<PackageHealth | undefined> {
+  const cache = options.providerCache as
+    | (AnalyzerCache & {
+        signatureStatus?: string;
+        ageMs?: (key: string) => number | undefined;
+      })
+    | undefined;
+  if (
+    cache?.signatureStatus !== 'verified' ||
+    !cache.ageMs ||
+    !dependency.registry ||
+    !isPublicNpmRegistry(dependency.registry)
+  )
+    return undefined;
+  const key = packageHealthCacheKey(dependency);
+  const maxAge = options.maxProviderAgeMs ?? 30 * 24 * 60 * 60 * 1000;
+  const age = cache.ageMs(key);
+  if (
+    !Number.isFinite(maxAge) ||
+    maxAge < 0 ||
+    age === undefined ||
+    !Number.isFinite(age) ||
+    age < 0 ||
+    age > maxAge
+  )
+    return undefined;
+  const parsed = healthSchema.safeParse(await cache.get<unknown>(key));
+  if (
+    !parsed.success ||
+    parsed.data.name !== dependency.name ||
+    parsed.data.installedVersion !== dependency.version
+  )
+    return undefined;
+  return parsed.data;
+}
+
 export async function scanDependencies(
   root: string,
   options: DependencyScanOptions = {}
@@ -248,6 +326,8 @@ export async function scanDependencies(
       | { ok: false; failure: DependencyLookupFailure }
     > => {
       if (options.offline) {
+        const health = await readVerifiedHealth(dependency, options);
+        if (health) return { ok: true, health };
         return {
           ok: false,
           failure: {
@@ -255,7 +335,7 @@ export async function scanDependencies(
             version: dependency.version,
             kind: 'unavailable',
             message:
-              'Registry metadata lookups are disabled in offline mode; package health remains unmeasured.'
+              'Fresh signed registry metadata is unavailable in offline mode; package health remains unmeasured.'
           }
         };
       }
@@ -290,7 +370,21 @@ export async function scanDependencies(
         };
       }
       try {
-        return { ok: true, health: await analyzePackage(dependency, budget) };
+        const health = await analyzePackage(dependency, budget);
+        if (options.providerCache) {
+          const parsed = healthSchema.safeParse(health);
+          if (
+            !parsed.success ||
+            parsed.data.name !== dependency.name ||
+            parsed.data.installedVersion !== dependency.version
+          )
+            throw new Error('Invalid provider health data');
+          await options.providerCache.set(
+            packageHealthCacheKey(dependency),
+            parsed.data
+          );
+        }
+        return { ok: true, health };
       } catch (error) {
         const kind = error instanceof ProviderError ? error.kind : 'failed';
         return {

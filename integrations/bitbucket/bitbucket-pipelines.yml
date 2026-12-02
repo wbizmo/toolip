@@ -1,0 +1,23 @@
+# Use in an operator-owned pipeline on a separately provisioned isolated runner.
+clone:
+  enabled: false
+pipelines:
+  custom:
+    toolip-security:
+      - step:
+          name: Toolip protected security policy
+          runs-on:
+            - self.hosted
+            - linux
+            - toolip
+          max-time: 15
+          script:
+            - export TOOLIP_OUTPUT="$BITBUCKET_CLONE_DIR/.toolip-ci-artifacts"
+            - sh "$TOOLIP_TRUSTED_ROOT/integrations/ci/run-protected.sh" sarif
+          artifacts:
+            upload:
+              - name: toolip-security
+                type: scoped
+                paths:
+                  - .toolip-ci-artifacts/**
+                capture-on: always

@@ -1,0 +1,28 @@
+# Copy into a protected workflow maintained outside untrusted PR changes.
+# This recipe scans data only. It is not the protected Stage A build trust gate.
+name: Toolip security
+on:
+  pull_request:
+  push:
+permissions:
+  contents: read
+concurrency:
+  group: toolip-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: wbizmo/toolip@5207d233a6b05bcdb0484486ff674f379aae1623
+        with:
+          repository-path: .
+          policy-file: .toolip/policy.yaml
+          fail-on: high
+          offline: 'true'
+          timeout-ms: '120000'
+          sarif-output: toolip.sarif
+          upload-sarif: 'false'
