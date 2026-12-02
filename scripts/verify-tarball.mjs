@@ -1,4 +1,11 @@
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile
+} from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import crossSpawn from 'cross-spawn';
 import os from 'node:os';
@@ -11,8 +18,9 @@ function runExecutable(command, args, options) {
   const result = crossSpawn.sync(command, args, options);
   if (result.error) throw result.error;
   if (result.status !== 0) {
+    const diagnostic = String(result.stderr ?? '').slice(-4000);
     throw new Error(
-      `Packed artifact command failed (${result.status ?? result.signal}): ${command}\n${String(result.stderr ?? '').slice(-4000)}`
+      `Packed artifact command failed (${result.status ?? result.signal}): ${command}\n${diagnostic}`
     );
   }
   return result.stdout;
