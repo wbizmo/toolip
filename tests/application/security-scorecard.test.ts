@@ -523,6 +523,50 @@ describe('buildSecurityScorecard', () => {
     }
   });
 
+  it('reports the actual incomplete analysis reason when no eligible files were skipped', async () => {
+    const root = await fixture();
+    try {
+      const result = await buildSecurityScorecard(root, {
+        dependencyScan: async () => ({
+          packages: [packageHealth],
+          findings: [],
+          summary: cleanSummary
+        }),
+        doctor: (async () => ({
+          ...(await cleanDoctor()),
+          coverage: {
+            state: 'partial',
+            eligible: 1,
+            scanned: 1,
+            skipped: 0,
+            failed: 0,
+            reason: 'cross-file AST input budget exceeded'
+          }
+        })) as never,
+        gitAudit: cleanGit as never,
+        vulnerabilityAnalyzer: {
+          id: 'clean-vulns',
+          version: '1',
+          analyze: async () => ({
+            analyzer: 'clean-vulns',
+            durationMs: 0,
+            findings: []
+          })
+        }
+      });
+      expect(result.score.secretHygiene).toBeNull();
+      expect(result.analysis.state).toBe('partial');
+      expect(result.analysis.reasons.join(' ')).toContain(
+        'cross-file AST input budget exceeded'
+      );
+      expect(result.analysis.reasons.join(' ')).not.toContain(
+        '0 eligible file(s) were not scanned'
+      );
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('marks unknown Git observations unmeasured', async () => {
     const root = await fixture();
     const gitFinding = { ...vulnerability(), id: 'git-unknown' };

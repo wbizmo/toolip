@@ -165,7 +165,9 @@ export async function buildSecurityScorecard(
     analysisTimeoutMs < 1 ||
     analysisTimeoutMs > 600_000
   )
-    throw new Error('scorecard analysis timeout is outside the supported range');
+    throw new Error(
+      'scorecard analysis timeout is outside the supported range'
+    );
   const runner = new AnalyzerRunner({
     concurrency: 1,
     timeoutMs: analysisTimeoutMs
@@ -561,8 +563,9 @@ export async function buildSecurityScorecard(
         doctorResult.coverage.state !== 'complete')
     ) {
       const reason =
-        `${doctorResult.summary.filesSkipped} eligible file(s) were not scanned; ` +
-        'security hygiene cannot be scored completely.';
+        doctorResult.summary.filesSkipped > 0
+          ? `${doctorResult.summary.filesSkipped} eligible file(s) were not scanned; security hygiene cannot be scored completely.`
+          : `${doctorResult.coverage?.reason ?? 'Security analysis coverage is incomplete.'} Security hygiene cannot be scored completely.`;
       secretDimension = unmeasuredDimension('unavailable', reason);
       configurationDimension = unmeasuredDimension('unavailable', reason);
     } else {

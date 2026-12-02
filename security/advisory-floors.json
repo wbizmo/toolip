@@ -64,8 +64,13 @@
       ]
     },
     "minimatch": {
-      "vulnerable": ">=7.0.0 <11.0.1",
-      "advisories": ["GHSA-g3hv-75wg-m249"]
+      "vulnerable": ">=7.0.0 <11.0.8",
+      "advisories": [
+        "GHSA-c859-jr93-m5j4",
+        "GHSA-cf2h-pxjq-68xw",
+        "GHSA-g3hv-75wg-m249",
+        "GHSA-hqmv-qgp3-jx75"
+      ]
     },
     "proxy-addr": {
       "vulnerable": ">=1.1.0 <2.0.8",
@@ -110,6 +115,10 @@
     "zod": {
       "vulnerable": "<4.6.6",
       "advisories": ["GHSA-mrhx-c7xc-m3w5"]
+    },
+    "tar": {
+      "vulnerable": ">=7.5.22 <8.0.0",
+      "advisories": ["GHSA-25mm-r35j-6hgm"]
     }
   }
 }

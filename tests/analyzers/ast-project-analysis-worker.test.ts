@@ -33,6 +33,63 @@ const inputs: AstProjectInput[] = [
 ];
 
 describe('killable AST project analysis', () => {
+  it('plans independent modules beyond the single-program byte budget', () => {
+    const padding = '/*' + 'x'.repeat(1024 * 1024) + '*/';
+    const largeInputs = Array.from({ length: 65 }, (_, index) => ({
+      filePath: 'src/large-' + index + '.ts',
+      absolutePath: '/tmp/toolip-ast-large/src/large-' + index + '.ts',
+      content: 'export const value = ' + index + ';' + padding
+    }));
+    const plan = planAstProjectComponents(largeInputs);
+    expect(plan.projectWide).toBe(false);
+    expect(plan.components).toHaveLength(65);
+    expect(plan.dependencyDigests.size).toBe(65);
+    expect(plan.componentDigests.size).toBe(65);
+  }, 30000);
+
+  it('retains the single-program budget when global declarations join modules', () => {
+    const padding = '/*' + 'x'.repeat(1024 * 1024) + '*/';
+    const largeInputs = Array.from({ length: 65 }, (_, index) => ({
+      filePath: 'src/global-' + index + '.ts',
+      absolutePath: '/tmp/toolip-ast-large/src/global-' + index + '.ts',
+      content:
+        (index === 0
+          ? 'interface GlobalFixture {}'
+          : 'export const value = 1;') + padding
+    }));
+    expect(() => planAstProjectComponents(largeInputs)).toThrow(
+      /component input budget exceeded/
+    );
+  }, 30000);
+
+  it('retains the single-program budget for connected import components', () => {
+    const padding = '/*' + 'x'.repeat(1024 * 1024) + '*/';
+    const largeInputs = Array.from({ length: 65 }, (_, index) => ({
+      filePath: 'src/linked-' + index + '.ts',
+      absolutePath: '/tmp/toolip-ast-large/src/linked-' + index + '.ts',
+      content:
+        (index === 0
+          ? 'export const value = 1;'
+          : 'export { value } from "./linked-' + (index - 1) + '.js";') +
+        padding
+    }));
+    expect(() => planAstProjectComponents(largeInputs)).toThrow(
+      /component input budget exceeded/
+    );
+  }, 30000);
+
+  it('rejects aggregate planner input beyond its separate bounded byte budget', () => {
+    const content =
+      'export const value = 1;/*' + 'x'.repeat(1024 * 1024) + '*/';
+    const largeInputs = Array.from({ length: 129 }, (_, index) => ({
+      filePath: 'src/oversize-' + index + '.ts',
+      absolutePath: '/tmp/toolip-ast-large/src/oversize-' + index + '.ts',
+      content
+    }));
+    expect(() => planAstProjectComponents(largeInputs)).toThrow(
+      /planning input budget exceeded/
+    );
+  });
   it('keeps unrelated files out of the same TypeScript Program', () => {
     const unrelated: AstProjectInput[] = Array.from(
       { length: 128 },

@@ -1,3 +1,10 @@
+import { readFileSync } from 'node:fs';
+import Ajv2020 from 'ajv/dist/2020.js';
+import addFormats from 'ajv-formats';
+import {
+  Validation as CycloneDxValidation,
+  Spec as CycloneDxSpec
+} from '@cyclonedx/cyclonedx-library';
 import { describe, expect, it } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
 import type { Finding } from '../../src/contracts/finding.js';
@@ -34,6 +41,150 @@ function vulnerabilityFinding(installPath = 'node_modules/example'): Finding {
 }
 
 describe('CycloneDX and OpenVEX integration', () => {
+  it('exports bounded valid aliases and can import and sign the result', () => {
+    const finding = vulnerabilityFinding();
+    finding.metadata = {
+      ...finding.metadata,
+      aliases: [
+        '',
+        'x'.repeat(513),
+        'CVE-2026-12345',
+        ...Array.from(
+          { length: 1002 },
+          (_, i) => 'GHSA-fixture-' + String(i).padStart(4, '0')
+        )
+      ]
+    };
+    const doc = exportOpenVex([finding], {
+      author: 'Fixture',
+      timestamp: '2026-11-06T12:00:00.000Z'
+    });
+    const parsed = parseVexDocument(doc, 'openvex');
+    expect(parsed[0]?.vulnerabilityAliases).toHaveLength(1000);
+    expect(parsed[0]?.vulnerabilityAliases).toContain('CVE-2026-12345');
+    expect(
+      parsed[0]?.vulnerabilityAliases?.every(
+        (a) => a.length > 0 && a.length <= 512
+      )
+    ).toBe(true);
+    const key = generateKeyPairSync('ed25519')
+      .privateKey.export({ type: 'pkcs8', format: 'pem' })
+      .toString();
+    expect(() => signVexDocument(doc, 'openvex', key, 'fixture')).not.toThrow();
+  });
+  it('deduplicates identical OpenVEX statements but preserves distinct instances and advisories', () => {
+    const first = vulnerabilityFinding();
+    const duplicate = { ...first, id: 'duplicate-finding-id' };
+    const otherInstance = vulnerabilityFinding(
+      'node_modules/nested/node_modules/example'
+    );
+    const otherAdvisory = {
+      ...first,
+      metadata: { ...first.metadata, vulnerabilityId: 'CVE-2026-54321' }
+    };
+    const document = exportOpenVex(
+      [first, duplicate, otherInstance, otherAdvisory],
+      { author: 'Fixture', timestamp: '2026-11-06T12:00:00.000Z' }
+    );
+    expect(document.statements).toHaveLength(3);
+    expect(parseVexDocument(document, 'openvex')).toHaveLength(3);
+  });
+
+  it('merges alias metadata without treating it as a decision or relaxing conflicts', () => {
+    const document = exportOpenVex([vulnerabilityFinding()], {
+      author: 'Fixture',
+      timestamp: '2026-11-06T12:00:00.000Z'
+    });
+    const statements = document.statements as Array<Record<string, unknown>>;
+    const first = statements[0];
+    if (!first) throw new Error('Missing fixture');
+    statements.push({ ...first, vulnerability: { name: 'GHSA-test-0001' } });
+    statements.push({
+      ...first,
+      vulnerability: { name: 'GHSA-test-0001', aliases: [] }
+    });
+    statements.push({
+      ...first,
+      vulnerability: { name: 'GHSA-test-0001', aliases: ['CVE-2026-54321'] }
+    });
+    const parsed = parseVexDocument(document, 'openvex');
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.vulnerabilityAliases).toEqual([
+      'CVE-2026-12345',
+      'CVE-2026-54321'
+    ]);
+    statements.push({ ...first, status: 'fixed' });
+    expect(() => parseVexDocument(document, 'openvex')).toThrow(
+      'conflicting assessments'
+    );
+  });
+
+  it('exports standard OpenVEX v0.2 and CycloneDX v1.5 documents with exact advisory and instance identities', async () => {
+    const finding = vulnerabilityFinding();
+    const second = vulnerabilityFinding(
+      'node_modules/parent/node_modules/example'
+    );
+    const options = {
+      author: 'Toolip test authority',
+      timestamp: '2026-11-06T12:00:00.000Z'
+    };
+    const schema = JSON.parse(
+      readFileSync(
+        new URL('../fixtures/openvex-0.2-schema.json', import.meta.url),
+        'utf8'
+      )
+    ) as object;
+    const ajv = new Ajv2020({ allErrors: true, strict: false });
+    addFormats(ajv);
+    ajv.addFormat('iri', (value: string) => {
+      try {
+        new URL(value);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    const validate = ajv.compile(schema);
+    const openvex = exportOpenVex([finding, second], options);
+    expect(validate(openvex), JSON.stringify(validate.errors)).toBe(true);
+    const imported = parseVexDocument(openvex, 'openvex');
+    expect(imported).toHaveLength(2);
+    expect(
+      imported.every(
+        (row) =>
+          row.vulnerabilityId === 'GHSA-test-0001' &&
+          row.vulnerabilityAliases?.includes('CVE-2026-12345') &&
+          row.status === 'affected'
+      )
+    ).toBe(true);
+    expect(new Set(imported.map((row) => row.subjectPurl)).size).toBe(2);
+    const cyclonedx = exportCycloneDxVex([finding, second], options);
+    const validator = new CycloneDxValidation.JsonValidator(
+      CycloneDxSpec.Version.v1dot5
+    );
+    await expect(validator.validate(JSON.stringify(cyclonedx))).resolves.toBe(
+      null
+    );
+    const vulnerabilities = cyclonedx.vulnerabilities as Array<{
+      analysis?: { state?: string };
+    }>;
+    expect(
+      vulnerabilities.every((row) => row.analysis?.state !== 'exploitable')
+    ).toBe(true);
+    expect(
+      parseVexDocument(cyclonedx, 'cyclonedx').map((row) => [
+        row.subjectPurl,
+        row.status,
+        row.actionStatement
+      ])
+    ).toEqual(
+      imported.map((row) => [row.subjectPurl, row.status, row.actionStatement])
+    );
+    expect(() => exportOpenVex([], options)).toThrow(
+      'at least one affected package'
+    );
+  });
+
   it('uses canonical npm and PEP 503 identifiers in VEX package URLs', () => {
     expect(
       packageInstancePurl({

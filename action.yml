@@ -67,18 +67,24 @@ runs:
       env:
         npm_config_registry: https://registry.npmjs.org/
         npm_config_userconfig: /dev/null
-        npm_config_globalconfig: /dev/null
         npm_config_ignore_scripts: 'true'
-      run: npm ci --ignore-scripts --no-audit --no-fund
+      run: |
+        set -euo pipefail
+        global_config="$(mktemp "$RUNNER_TEMP/toolip-npm-global.XXXXXX")"
+        trap 'rm -f "$global_config"' EXIT
+        npm_config_globalconfig="$global_config" npm ci --ignore-scripts --no-audit --no-fund
     - name: Verify Toolip dependency signatures
       shell: bash
       working-directory: ${{ github.action_path }}
       env:
         npm_config_registry: https://registry.npmjs.org/
         npm_config_userconfig: /dev/null
-        npm_config_globalconfig: /dev/null
         npm_config_ignore_scripts: 'true'
-      run: npm audit signatures --ignore-scripts
+      run: |
+        set -euo pipefail
+        global_config="$(mktemp "$RUNNER_TEMP/toolip-npm-global.XXXXXX")"
+        trap 'rm -f "$global_config"' EXIT
+        npm_config_globalconfig="$global_config" npm audit signatures --ignore-scripts
     - name: Build the pinned Toolip action
       shell: bash
       working-directory: ${{ github.action_path }}
@@ -126,9 +132,21 @@ runs:
           exit 1
         fi
         node "$GITHUB_ACTION_PATH/dist/src/index.js" "${args[@]}"
-    - name: Upload SARIF to GitHub Code Scanning
+    - name: Prepare GitHub-compatible SARIF
+      id: github-sarif
       if: ${{ always() && !cancelled() && inputs.upload-sarif == 'true' && (((github.event_name == 'pull_request' || github.event_name == 'pull_request_target') && github.event.pull_request.head.repo.id > 0 && github.event.pull_request.base.repo.id > 0 && github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id && toJSON(github.event.pull_request.head.repo.fork) == 'false') || contains(fromJSON('["push","schedule","workflow_dispatch","release"]'), github.event_name)) }}
+      shell: bash
+      env:
+        INPUT_SARIF_OUTPUT: ${{ inputs.sarif-output }}
+        GITHUB_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -euo pipefail
+        directory="$(mktemp -d "$RUNNER_TEMP/toolip-github-sarif.XXXXXX")"
+        node "$GITHUB_ACTION_PATH/scripts/prepare-github-sarif.mjs" "$INPUT_SARIF_OUTPUT" "$directory/toolip.sarif"
+        printf 'path=%s\n' "$directory/toolip.sarif" >> "$GITHUB_OUTPUT"
+    - name: Upload SARIF to GitHub Code Scanning
+      if: ${{ always() && !cancelled() && steps.github-sarif.outcome == 'success' && inputs.upload-sarif == 'true' && (((github.event_name == 'pull_request' || github.event_name == 'pull_request_target') && github.event.pull_request.head.repo.id > 0 && github.event.pull_request.base.repo.id > 0 && github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id && toJSON(github.event.pull_request.head.repo.fork) == 'false') || contains(fromJSON('["push","schedule","workflow_dispatch","release"]'), github.event_name)) }}
       uses: github/codeql-action/upload-sarif@24c54180a607b1449ed407dd24f251e4e9147c8d # v4.38.3
       with:
-        sarif_file: ${{ inputs.sarif-output }}
+        sarif_file: ${{ steps.github-sarif.outputs.path }}
         category: toolip

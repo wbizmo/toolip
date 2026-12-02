@@ -1,9 +1,20 @@
-import type { OsvBatchResponse, OsvQuery } from './types.js';
+import type { OsvBatchResponse, OsvQuery, OsvVulnerability } from './types.js';
 
 export type OsvQueryResult = {
   query: OsvQuery;
   vulnerabilities: NonNullable<OsvBatchResponse['results'][number]['vulns']>;
 };
+
+/** Official querybatch responses contain IDs and modification timestamps only. */
+export function isOsvAdvisoryStub(vulnerability: OsvVulnerability): boolean {
+  return (
+    !vulnerability ||
+    typeof vulnerability !== 'object' ||
+    Object.keys(vulnerability).every(
+      (key) => key === 'id' || key === 'modified'
+    )
+  );
+}
 
 export class OsvClient {
   constructor(
@@ -105,6 +116,13 @@ export class OsvClient {
             (record.vulns !== undefined && !Array.isArray(record.vulns))
           )
             throw new Error('OSV returned a malformed query result.');
+          if (
+            record.next_page_token !== undefined &&
+            record.next_page_token !== ''
+          )
+            throw new Error(
+              'OSV query result is paginated; complete advisory coverage could not be established.'
+            );
           const vulnerabilities = record.vulns ?? [];
           if (
             vulnerabilities.some(
@@ -136,7 +154,118 @@ export class OsvClient {
       }
     }
 
-    return results;
+    // Hydrate each distinct advisory once. Keep detail responses inside the
+    // original aggregate byte budget, caller cancellation and a bounded
+    // request count/deadline. Never return an ID-only result as complete.
+    const details = new Map<string, OsvVulnerability>();
+    const ids = new Set<string>();
+    for (const result of results) {
+      for (const vulnerability of result.vulnerabilities) {
+        if (!isOsvAdvisoryStub(vulnerability)) continue;
+        if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/u.test(vulnerability.id))
+          throw new Error('OSV advisory detail identifier is invalid.');
+        ids.add(vulnerability.id);
+        if (ids.size > 2048)
+          throw new Error('OSV advisory detail request budget exceeded.');
+      }
+    }
+    if (ids.size === 0) return results;
+    const detailBase = new URL(endpoint);
+    if (!detailBase.pathname.endsWith('/querybatch'))
+      throw new Error('OSV advisory detail endpoint cannot be derived.');
+    detailBase.pathname = detailBase.pathname.replace(
+      /\/querybatch$/u,
+      '/vulns/'
+    );
+    detailBase.search = '';
+    detailBase.hash = '';
+    const detailDeadline =
+      Date.now() + Math.min(120_000, Math.max(timeoutMs, 60_000));
+    for (const id of ids) {
+      const remainingTime = detailDeadline - Date.now();
+      if (signal?.aborted || remainingTime <= 0)
+        throw new Error(
+          'OSV advisory detail lookup timed out or was cancelled.'
+        );
+      const remainingBytes = maxTotalResponseBytes - totalResponseBytes;
+      if (remainingBytes <= 0)
+        throw new Error('OSV aggregate response exceeds its byte budget.');
+      const controller = new AbortController();
+      const timeout = setTimeout(
+        () => controller.abort(),
+        Math.min(timeoutMs, remainingTime)
+      );
+      const abortFromOuter = (): void => controller.abort();
+      signal?.addEventListener('abort', abortFromOuter, { once: true });
+      if (signal?.aborted) abortFromOuter();
+      try {
+        const response = await fetchImplementation(
+          new URL(encodeURIComponent(id), detailBase),
+          {
+            method: 'GET',
+            redirect: 'error',
+            headers: { 'user-agent': 'toolip' },
+            signal: controller.signal
+          }
+        );
+        if (!response.ok)
+          throw new Error(
+            'OSV advisory detail request failed with HTTP ' +
+              response.status +
+              '.'
+          );
+        const bytes = await boundedResponseBytes(
+          response,
+          Math.min(maxResponseBytes, remainingBytes),
+          remainingBytes < maxResponseBytes
+            ? 'OSV aggregate response exceeds its byte budget.'
+            : 'OSV advisory detail response exceeds its byte budget.'
+        );
+        totalResponseBytes += bytes.byteLength;
+        let detail: OsvVulnerability;
+        try {
+          detail = JSON.parse(
+            new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+          ) as OsvVulnerability;
+        } catch {
+          throw new Error(
+            'OSV advisory detail returned a malformed response body.'
+          );
+        }
+        if (
+          !detail ||
+          typeof detail !== 'object' ||
+          detail.id !== id ||
+          !Array.isArray(detail.affected) ||
+          detail.affected.length === 0 ||
+          (detail.aliases !== undefined &&
+            (!Array.isArray(detail.aliases) ||
+              detail.aliases.some((alias) => typeof alias !== 'string')))
+        )
+          throw new Error(
+            'OSV advisory detail identity or affected records could not be verified.'
+          );
+        details.set(id, detail);
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError')
+          throw new Error(
+            'OSV advisory detail lookup timed out or was cancelled.'
+          );
+        throw error;
+      } finally {
+        clearTimeout(timeout);
+        signal?.removeEventListener('abort', abortFromOuter);
+      }
+    }
+    return results.map((result) => ({
+      query: result.query,
+      vulnerabilities: result.vulnerabilities.map((vulnerability) => {
+        if (!isOsvAdvisoryStub(vulnerability)) return vulnerability;
+        const detail = details.get(vulnerability.id);
+        if (!detail) throw new Error('OSV advisory detail is missing.');
+        return detail;
+      })
+    }));
   }
 }
 

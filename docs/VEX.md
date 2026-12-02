@@ -81,3 +81,7 @@ key. It does not prove that a human assessment is correct, that code is safe,
 or that static analysis established non-reachability. Review, key rotation,
 revocation and external trust-store governance remain organization
 responsibilities.
+
+## Interoperability
+
+Unsigned OpenVEX exports use the standard v0.2 vulnerability name and aliases, with an action statement for affected instances. Empty exports are rejected rather than emitting an invalid empty statements array. Legacy imports using the vulnerability ID and Toolip-specific fields remain supported. Signed OpenVEX documents use Toolip extensions and are not strict OpenVEX schema documents. Document aliases are retained as metadata; matching remains based on the finding’s independently established advisory identity. CycloneDX affected-version records do not assert exploitability. The official OpenVEX schema fixture is from openvex/spec commit 93139bd2c65390b504e47f82f11c50451289f93a (CC0-1.0).

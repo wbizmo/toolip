@@ -1282,6 +1282,55 @@ describe('OsvVulnerabilityAnalyzer', () => {
     }
   });
 
+  it('does not accept a legacy stub-only cached advisory as complete offline coverage', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-osv-stub-'));
+    try {
+      await writeFile(
+        path.join(root, 'package-lock.json'),
+        JSON.stringify({
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              name: 'fixture',
+              version: '1.0.0',
+              dependencies: { 'example-package': '1.0.0' }
+            },
+            'node_modules/example-package': {
+              version: '1.0.0',
+              ...publicNpmSource('example-package', '1.0.0')
+            }
+          }
+        })
+      );
+      const cache = new MemoryCache();
+      await cache.set('osv:v1:npm:example-package@1.0.0', {
+        query: {
+          package: { ecosystem: 'npm', name: 'example-package' },
+          version: '1.0.0'
+        },
+        vulnerabilities: [
+          { id: 'GHSA-test-0001', modified: '2026-11-01T00:00:00Z' }
+        ]
+      });
+      const client = new OsvClient({
+        fetchImplementation: async () => {
+          throw Error('unexpected online lookup');
+        }
+      });
+      const result = await new OsvVulnerabilityAnalyzer(client).analyze({
+        root,
+        cache,
+        options: { offline: true }
+      });
+      expect(result.metadata?.advisoryData).toMatchObject({
+        missingRecords: 1
+      });
+      expect(result.coverage?.state).not.toBe('complete');
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('marks stale offline OSV records incomplete rather than as current coverage', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-osv-stale-'));
     const snapshotRoot = await mkdtemp(

@@ -161,82 +161,80 @@ export async function readNpmTarballIdentity(
   const archive = gunzipSync(tarball, {
     maxOutputLength: maximumUnpackedBytes
   });
+  // tar v8 uses a pull parser rather than Node stream events. Keep the
+  // existing decompression, per-entry and aggregate bounds; never extract.
   const parser = new Parser({
     strict: true,
-    gzip: false,
     maxMetaEntrySize: maximumManifestBytes
   });
+  parser.push(archive);
+  parser.end();
   let totalBytes = 0;
   let entryCount = 0;
   let manifestBytes: Buffer | undefined;
-  let manifestChunks: Buffer[] = [];
   let manifestSize = 0;
-  let manifestReadBytes = 0;
   let manifestSeen = false;
-  let failed: Error | undefined;
-
-  parser.on('entry', (entry) => {
-    entryCount += 1;
-    const entryPath = entry.path;
-    const validEntrySize = Number.isSafeInteger(entry.size) && entry.size >= 0;
-    if (validEntrySize) totalBytes += entry.size;
-    if (
-      entryCount > maximumTarEntries ||
-      !validEntrySize ||
-      totalBytes > maximumUnpackedBytes ||
-      entryPath.startsWith('/') ||
-      entryPath.includes('\\') ||
-      entryPath.split('/').some((part: string) => part === '.' || part === '..')
-    ) {
-      failed = new Error('npm package tarball exceeds structural limits.');
-      parser.abort(failed);
-      return;
-    }
-    if (entryPath !== 'package/package.json') {
-      // The tar parser pauses while an entry is unread. Drain every member
-      // we do not inspect so an attacker cannot stall verification with an
-      // arbitrary file before or after package.json.
-      entry.resume();
-      return;
-    }
-    if (
-      manifestSeen ||
-      entry.type !== 'File' ||
-      entry.size > maximumManifestBytes
-    ) {
-      failed = new Error(
-        'npm package tarball has an invalid package manifest.'
-      );
-      parser.abort(failed);
-      return;
-    }
-    manifestSeen = true;
-    manifestSize = entry.size;
-    entry.on('data', (chunk: Buffer) => {
-      manifestReadBytes += chunk.length;
-      manifestChunks.push(Buffer.from(chunk));
-    });
-    entry.once('end', () => {
-      manifestBytes = Buffer.concat(manifestChunks, manifestSize);
-      manifestChunks = [];
-      if (manifestReadBytes !== manifestSize) {
-        failed = new Error('npm package manifest content is truncated.');
-        parser.abort(failed);
+  let readingManifest = false;
+  let manifestReadBytes = 0;
+  let sawEnd = false;
+  for (let event = parser.next(); event; event = parser.next()) {
+    if (event.type === 'entry') {
+      const entry = event.entry;
+      entryCount++;
+      const entryPath = entry.path;
+      const validEntrySize =
+        Number.isSafeInteger(entry.size) && entry.size >= 0;
+      if (validEntrySize) totalBytes += entry.size;
+      if (
+        entryCount > maximumTarEntries ||
+        !validEntrySize ||
+        totalBytes > maximumUnpackedBytes ||
+        entryPath.startsWith('/') ||
+        entryPath.includes('\\') ||
+        entryPath
+          .split('/')
+          .some((part: string) => part === '.' || part === '..')
+      ) {
+        throw new Error('npm package tarball exceeds structural limits.');
       }
-    });
-  });
-
-  try {
-    await new Promise<void>((resolve, reject) => {
-      parser.once('end', resolve);
-      parser.once('error', reject);
-      parser.end(archive);
-    });
-  } catch (error) {
-    throw failed ?? error;
+      readingManifest = entryPath === 'package/package.json';
+      if (!readingManifest) continue;
+      if (
+        manifestSeen ||
+        entry.ignore ||
+        entry.type !== 'File' ||
+        entry.size > maximumManifestBytes
+      ) {
+        throw new Error('npm package tarball has an invalid package manifest.');
+      }
+      manifestSeen = true;
+      manifestSize = entry.size;
+      manifestBytes = Buffer.alloc(manifestSize);
+      manifestReadBytes = 0;
+    } else if (event.type === 'body' && readingManifest) {
+      if (
+        !manifestBytes ||
+        manifestReadBytes + event.data.length > manifestSize
+      )
+        throw new Error(
+          'npm package manifest content exceeds its declared size.'
+        );
+      manifestBytes.set(event.data, manifestReadBytes);
+      manifestReadBytes += event.data.length;
+    } else if (event.type === 'entryEnd' && readingManifest) {
+      if (manifestReadBytes !== manifestSize)
+        throw new Error('npm package manifest content is truncated.');
+      readingManifest = false;
+    } else if (event.type === 'end') {
+      sawEnd = true;
+    }
   }
-  if (failed) throw failed;
-  if (!manifestBytes || manifestBytes.length !== manifestSize)
+  if (
+    !sawEnd ||
+    readingManifest ||
+    !manifestBytes ||
+    manifestReadBytes !== manifestSize
+  )
     throw new Error(
       'npm package tarball does not contain package/package.json.'
     );

@@ -89,3 +89,7 @@ SARIF integration for an already-running workflow; it is not a replacement for
 Stage A. GitHub repository rulesets, required checks, independent reviews,
 CODEOWNERS, signed-commit requirements, and restricted push rights remain
 server-side settings that maintainers must configure and verify.
+
+## GitHub Code Scanning ingestion
+
+GitHub requires physical file locations on SARIF results. The composite action preserves its full SARIF report at `sarif-output` and prepares a separate bounded upload artifact. Findings without a usable location remain in the original report; the upload reports the omitted count and preserves the original invocation executionSuccessful value. Omitting a locationless finding is an upload limitation, not an analysis execution failure. It never invents file locations or turns an incomplete policy decision into a pass. Upload still uses the existing allowlist and least-privilege permissions.
