@@ -94,7 +94,10 @@ function checkAnnotations(value: unknown): Array<Record<string, unknown>> {
   return output.slice(0, 50);
 }
 
-async function readJson(response: Response): Promise<unknown> {
+async function readJson(
+  response: Response,
+  limit = MAX_RESPONSE_BYTES
+): Promise<unknown> {
   const reader = response.body?.getReader();
   if (!reader) throw new Error('github-api-empty-response');
   const chunks: Uint8Array[] = [];
@@ -104,7 +107,7 @@ async function readJson(response: Response): Promise<unknown> {
       const part = await reader.read();
       if (part.done) break;
       bytes += part.value.byteLength;
-      if (bytes > MAX_RESPONSE_BYTES) {
+      if (bytes > limit) {
         await reader.cancel();
         throw new Error('github-api-response-too-large');
       }
@@ -233,13 +236,77 @@ export class GitHubAppApiClient {
     );
   }
 
+  /** Verify an authenticated webhook against current GitHub PR state before queue mutation. */
+  async isPullRequestEventCurrent(
+    work: GitHubAppScanWork,
+    repository: GitHubAppRepository,
+    signal?: AbortSignal
+  ): Promise<boolean> {
+    if (
+      !repository.pullRequestReview ||
+      work.kind !== 'pull-request' ||
+      work.repository !== repository.name.toLowerCase() ||
+      work.repositoryId !== repository.repositoryId ||
+      work.installationId !== repository.installationId ||
+      !isRepositoryName(repository.name) ||
+      !Number.isSafeInteger(work.pullRequestNumber) ||
+      (work.pullRequestNumber ?? 0) < 1 ||
+      !work.baseRevision ||
+      !SHA.test(work.baseRevision) ||
+      !work.revision ||
+      !SHA.test(work.revision)
+    )
+      return false;
+    const token = await this.installationToken(
+      repository,
+      signal,
+      'pull_requests'
+    );
+    const [owner, name] = repository.name.split('/');
+    if (!owner || !name) return false;
+    const pr = await this.apiRequest(
+      '/repos/' +
+        encodeURIComponent(owner) +
+        '/' +
+        encodeURIComponent(name) +
+        '/pulls/' +
+        work.pullRequestNumber,
+      token,
+      { method: 'GET' },
+      signal,
+      async (response) => {
+        if (response.status !== 200) {
+          await response.body?.cancel();
+          throw new Error('github-review-read-failed');
+        }
+        return readJson(response);
+      }
+    );
+    return (
+      isRecord(pr) &&
+      pr.number === work.pullRequestNumber &&
+      isRecord(pr.base) &&
+      pr.base.sha === work.baseRevision &&
+      isRecord(pr.base.repo) &&
+      pr.base.repo.id === repository.repositoryId &&
+      isRecord(pr.head) &&
+      pr.head.sha === work.revision &&
+      isRecord(pr.head.repo) &&
+      pr.head.repo.id === work.headRepositoryId &&
+      (work.closed
+        ? pr.state === 'closed' || (pr.state === 'open' && pr.draft === true)
+        : pr.state === 'open' && pr.draft === false)
+    );
+  }
+
   /** A separate PR-write token is issued only for an explicitly opted-in repository. */
   async publishPullRequestReview(
     work: GitHubAppScanWork,
     repository: GitHubAppRepository,
     review: PullRequestReview,
     claim: () => Promise<boolean>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    releaseUnwrittenClaim?: () => Promise<void>
   ): Promise<'published' | 'stale' | 'duplicate'> {
     if (
       !repository.pullRequestReview ||
@@ -344,7 +411,7 @@ export class GitHubAppApiClient {
             await response.body?.cancel();
             throw new Error('github-review-comments-unavailable');
           }
-          return readJson(response);
+          return readJson(response, 4 * 1024 * 1024);
         }
       );
       if (!Array.isArray(list) || list.length > 25)
@@ -373,76 +440,83 @@ export class GitHubAppApiClient {
       if (page === 8) throw new Error('github-review-pagination-incomplete');
     }
     if (!(await claim())) return 'duplicate';
-    if (!(await current()) || signal?.aborted) return 'stale';
-    const pending: PullRequestReview['comments'] = [];
-    let reconciled = 0;
-    for (const comment of review.comments) {
-      const fingerprint = marker.exec(comment.body)?.[1];
-      if (!fingerprint) throw new Error('github-review-fingerprint-invalid');
-      const prior = existing.get(fingerprint);
-      if (!prior || prior.path !== comment.path) {
-        pending.push(comment);
-        continue;
+    let writeAttempted = false;
+    try {
+      if (!(await current()) || signal?.aborted) return 'stale';
+      const pending: PullRequestReview['comments'] = [];
+      let reconciled = 0;
+      for (const comment of review.comments) {
+        const fingerprint = marker.exec(comment.body)?.[1];
+        if (!fingerprint) throw new Error('github-review-fingerprint-invalid');
+        const prior = existing.get(fingerprint);
+        if (!prior || prior.path !== comment.path) {
+          pending.push(comment);
+          continue;
+        }
+        if (!(await current()) || signal?.aborted) return 'stale';
+        const body = comment.body.replace(
+          marker,
+          'Current reviewed head: ' +
+            work.revision +
+            '; current verified line: ' +
+            comment.line +
+            '. The original GitHub thread may refer to an earlier revision.\n\n<!-- toolip-finding:' +
+            fingerprint +
+            ' -->'
+        );
+        if (prior.body !== body) {
+          writeAttempted = true;
+          await this.apiRequest(
+            '/repos/' +
+              encodeURIComponent(owner) +
+              '/' +
+              encodeURIComponent(name) +
+              '/pulls/comments/' +
+              prior.id,
+            token,
+            { method: 'PATCH', body: JSON.stringify({ body }) },
+            signal,
+            async (response) => {
+              if (response.status !== 200) {
+                await response.body?.cancel();
+                throw new Error('github-review-reconciliation-failed');
+              }
+              await response.body?.cancel();
+            }
+          );
+        }
+        reconciled++;
       }
       if (!(await current()) || signal?.aborted) return 'stale';
-      const body = comment.body.replace(
-        marker,
-        'Current reviewed head: ' +
-          work.revision +
-          '; current verified line: ' +
-          comment.line +
-          '. The original GitHub thread may refer to an earlier revision.\n\n<!-- toolip-finding:' +
-          fingerprint +
-          ' -->'
-      );
-      if (prior.body !== body) {
-        await this.apiRequest(
-          '/repos/' +
-            encodeURIComponent(owner) +
-            '/' +
-            encodeURIComponent(name) +
-            '/pulls/comments/' +
-            prior.id,
-          token,
-          { method: 'PATCH', body: JSON.stringify({ body }) },
-          signal,
-          async (response) => {
-            if (response.status !== 200) {
-              await response.body?.cancel();
-              throw new Error('github-review-reconciliation-failed');
-            }
+      const publication = {
+        ...review,
+        comments: pending,
+        body:
+          review.body +
+          ' Reconciled existing App-owned inline threads: ' +
+          reconciled +
+          '; new inline comments: ' +
+          pending.length +
+          '. Absent findings remain unresolved unless complete evidence exists.'
+      };
+      writeAttempted = true;
+      await this.apiRequest(
+        endpoint + '/reviews',
+        token,
+        { method: 'POST', body: JSON.stringify(publication) },
+        signal,
+        async (response) => {
+          if (response.status !== 200 && response.status !== 201) {
             await response.body?.cancel();
+            throw new Error('github-review-publication-failed');
           }
-        );
-      }
-      reconciled++;
-    }
-    if (!(await current()) || signal?.aborted) return 'stale';
-    const publication = {
-      ...review,
-      comments: pending,
-      body:
-        review.body +
-        ' Reconciled existing App-owned inline threads: ' +
-        reconciled +
-        '; new inline comments: ' +
-        pending.length +
-        '. Absent findings remain unresolved unless complete evidence exists.'
-    };
-    await this.apiRequest(
-      endpoint + '/reviews',
-      token,
-      { method: 'POST', body: JSON.stringify(publication) },
-      signal,
-      async (response) => {
-        if (response.status !== 200 && response.status !== 201) {
           await response.body?.cancel();
-          throw new Error('github-review-publication-failed');
         }
-        await response.body?.cancel();
-      }
-    );
-    return 'published';
+      );
+      return 'published';
+    } finally {
+      if (!writeAttempted) await releaseUnwrittenClaim?.();
+    }
   }
 
   private async installationToken(

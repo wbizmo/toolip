@@ -435,6 +435,109 @@ describe('opt-in GitHub App review publisher', () => {
     ).toBe('duplicate');
     expect(requests.filter((r) => r.url.endsWith('/reviews'))).toHaveLength(1);
   });
+  it('accepts a bounded comment page larger than the token response budget', async () => {
+    const client = new GitHubAppApiClient({
+      appId: '12345',
+      privateKey,
+      now: () => now,
+      fetchImplementation: async (input, init = {}) => {
+        const url = String(input);
+        if (url.endsWith('/access_tokens'))
+          return response(
+            {
+              token: installationToken,
+              expires_at: '2026-11-07T01:00:00.000Z',
+              repository_selection: 'selected',
+              repositories: [{ id: 123 }],
+              permissions: { pull_requests: 'write' }
+            },
+            201
+          );
+        if (url.endsWith('/app'))
+          return response({ id: 12345, slug: 'toolip-security' }, 200);
+        if (url.includes('/comments?'))
+          return response(
+            Array.from({ length: 24 }, (_, i) => ({
+              id: i + 1,
+              body: 'x'.repeat(4000),
+              path: 'src/a.ts',
+              user: { login: 'human', type: 'User' }
+            })),
+            200
+          );
+        if (init.method === 'GET')
+          return response(
+            {
+              number: 7,
+              state: 'open',
+              draft: false,
+              base: { sha: pr.baseRevision, repo: { id: 123 } },
+              head: { sha: pr.revision, repo: { id: 456 } }
+            },
+            200
+          );
+        return response({ id: 1 }, 201);
+      }
+    });
+    expect(
+      await client.publishPullRequestReview(pr, opted, review, async () => true)
+    ).toBe('published');
+  });
+  it('releases a reservation when the PR becomes stale before any write', async () => {
+    let reads = 0,
+      claims = 0,
+      releases = 0;
+    const client = new GitHubAppApiClient({
+      appId: '12345',
+      privateKey,
+      now: () => now,
+      fetchImplementation: async (input, init = {}) => {
+        const url = String(input);
+        if (url.endsWith('/access_tokens'))
+          return response(
+            {
+              token: installationToken,
+              expires_at: '2026-11-07T01:00:00.000Z',
+              repository_selection: 'selected',
+              repositories: [{ id: 123 }],
+              permissions: { pull_requests: 'write' }
+            },
+            201
+          );
+        if (url.endsWith('/app'))
+          return response({ id: 12345, slug: 'toolip-security' }, 200);
+        if (url.includes('/comments?')) return response([], 200);
+        if (init.method === 'GET')
+          return response(
+            {
+              number: 7,
+              state: 'open',
+              draft: ++reads > 1,
+              base: { sha: pr.baseRevision, repo: { id: 123 } },
+              head: { sha: pr.revision, repo: { id: 456 } }
+            },
+            200
+          );
+        throw Error('unexpected write');
+      }
+    });
+    const result = await client.publishPullRequestReview(
+      pr,
+      opted,
+      review,
+      async () => {
+        claims++;
+        return true;
+      },
+      undefined,
+      async () => {
+        releases++;
+      }
+    );
+    expect(result).toBe('stale');
+    expect(claims).toBe(1);
+    expect(releases).toBe(1);
+  });
   it('reconciles only App-authored existing finding threads and does not delete human comments', async () => {
     const requests: Array<{ url: string; init: RequestInit }> = [];
     const marker = '<!-- toolip-finding:' + 'f'.repeat(64) + ' -->';

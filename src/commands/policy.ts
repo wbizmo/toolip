@@ -1,4 +1,5 @@
 import type { Command } from 'commander';
+import { AdvisorySnapshotCache } from '../providers/intelligence/snapshot-cache.js';
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildSecurityScorecard } from '../application/security-scorecard.js';
@@ -33,6 +34,9 @@ type PolicyCommandOptions = {
   organizationPolicyIssuer?: string;
   requireOrganizationPolicy?: boolean;
   offline?: boolean;
+  dataSnapshot?: string;
+  snapshotPublicKey?: string;
+  snapshotPublicKeyId?: string;
   allowPublicScope?: boolean;
   sarif?: string;
   gitlabOutputDir?: string;
@@ -73,6 +77,18 @@ function registerEvaluation(command: Command, explain: boolean): void {
       'Fail closed if a trusted organization policy is not configured.'
     )
     .option('--offline', 'Disable registry and advisory network requests.')
+    .option(
+      '--data-snapshot <file>',
+      'Read an external signed provider snapshot in offline mode.'
+    )
+    .option(
+      '--snapshot-public-key <file>',
+      'Operator-owned trusted Ed25519 snapshot key.'
+    )
+    .option(
+      '--snapshot-public-key-id <id>',
+      'Required expected snapshot signer ID.'
+    )
     .option(
       '--fail-on <severity>',
       'Override the policy threshold: critical, high, medium, low, info.'
@@ -230,6 +246,45 @@ function registerEvaluation(command: Command, explain: boolean): void {
             'organization policy trust options require --organization-policy'
           );
         }
+        let providerSnapshot: AdvisorySnapshotCache | undefined;
+        if (
+          options.dataSnapshot ||
+          options.snapshotPublicKey ||
+          options.snapshotPublicKeyId
+        ) {
+          if (
+            !options.offline ||
+            !options.dataSnapshot ||
+            !options.snapshotPublicKey ||
+            !options.snapshotPublicKeyId
+          )
+            throw new Error(
+              'Offline provider snapshot requires all three options and --offline'
+            );
+          const external = async (file: string) => {
+            const canonical = await realpath(path.resolve(file));
+            const relative = path.relative(root, canonical);
+            if (
+              !path.isAbsolute(relative) &&
+              relative !== '..' &&
+              !relative.startsWith('..' + path.sep)
+            )
+              throw new Error(
+                'Provider snapshot and trust key must resolve outside the scanned project'
+              );
+            return canonical;
+          };
+          providerSnapshot = await AdvisorySnapshotCache.open(
+            await external(options.dataSnapshot),
+            {
+              trustedPublicKeyPem: await readPemKeyFile(
+                await external(options.snapshotPublicKey)
+              ),
+              trustedKeyId: options.snapshotPublicKeyId,
+              requireSignature: true
+            }
+          );
+        }
         const effective = mergePolicyLayers(
           loaded.policy,
           organization
@@ -249,6 +304,7 @@ function registerEvaluation(command: Command, explain: boolean): void {
           {},
           {
             projectSnapshot,
+            cache: providerSnapshot,
             offline: options.offline,
             allowPublicScope: options.allowPublicScope,
             budget: { totalMs: timeoutMs }

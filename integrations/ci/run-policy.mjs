@@ -173,6 +173,28 @@ function execute() {
   const native = extra[0] === '--gitlab-native';
   if (native) extra.shift();
   const org = organizationConfiguration(extra, target, output);
+  // These variables belong to the independently provisioned protected runner, not the target checkout.
+  const snapshotValues = [
+    process.env.TOOLIP_DATA_SNAPSHOT,
+    process.env.TOOLIP_SNAPSHOT_PUBLIC_KEY,
+    process.env.TOOLIP_SNAPSHOT_PUBLIC_KEY_ID
+  ];
+  let snapshotArgs = [];
+  if (snapshotValues.some(Boolean)) {
+    if (
+      !snapshotValues.every(Boolean) ||
+      !/^[A-Za-z0-9._-]{1,128}$/u.test(snapshotValues[2])
+    )
+      throw new Error('incomplete trusted provider snapshot configuration');
+    snapshotArgs = [
+      '--data-snapshot',
+      trustedFile(snapshotValues[0], target, output),
+      '--snapshot-public-key',
+      trustedFile(snapshotValues[1], target, output),
+      '--snapshot-public-key-id',
+      snapshotValues[2]
+    ];
+  }
   // Exclusive creation: do not reuse previous reports or follow an existing link.
   mkdirSync(output, { mode: 0o700 });
   let scratch;
@@ -193,7 +215,8 @@ function execute() {
       '--timeout-ms',
       String(timeout),
       '--sarif',
-      sarifPath
+      sarifPath,
+      ...snapshotArgs
     ];
     if (org)
       args.push(

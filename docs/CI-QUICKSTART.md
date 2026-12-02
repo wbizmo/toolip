@@ -43,3 +43,23 @@ Provider references:
 - https://docs.gitlab.com/ci/yaml/artifacts_reports/
 - https://learn.microsoft.com/en-us/azure/devops/pipelines/artifacts/pipeline-artifacts
 - https://support.atlassian.com/bitbucket-cloud/docs/use-bitbucket-artifacts-in-step/
+
+## Dependency-bearing offline gates
+
+Refresh the provider snapshot on a trusted operator machine with permitted
+provider access: use Toolip scan with --data-snapshot, --snapshot-signing-key
+and --snapshot-signing-key-id, then verify and transfer the signed snapshot
+outside the untrusted target. Explicitly consent to public scoped metadata
+lookups only if needed. Do not transfer the signing key to CI. The scan
+records exact public npm health facts along with its advisory records. An
+empty, unsigned, missing, mismatched or stale record does not establish
+coverage. Offline CI must not contact registries to repair missing records.
+
+Set TOOLIP_DATA_SNAPSHOT, TOOLIP_SNAPSHOT_PUBLIC_KEY and
+TOOLIP_SNAPSHOT_PUBLIC_KEY_ID in the independently controlled runner,
+using absolute external paths for the first two. Policy check accepts the
+corresponding --data-snapshot, --snapshot-public-key and
+--snapshot-public-key-id options with --offline. Toolip verifies the
+Ed25519 signature and per-record freshness before using the data. Never
+obtain the trusted public key from the scanned repository. A signed
+snapshot is not proof of completeness by itself.

@@ -34,7 +34,7 @@ export function buildPullRequestReview(
   )
     throw new Error('pr-review-revision-mismatch');
   const comments: PullRequestReview['comments'] = [];
-  const occurrences = new Map<string, number>();
+  const seen = new Set<string>();
   if (scan.analysisState !== 'failed')
     for (const finding of scan.inlineReviewComments) {
       const { path, line, ruleId, severity } = finding;
@@ -51,12 +51,13 @@ export function buildPullRequestReview(
         )
       )
         continue;
-      const occurrenceKey = JSON.stringify([path, ruleId, severity]);
-      const ordinal = (occurrences.get(occurrenceKey) ?? 0) + 1;
-      occurrences.set(occurrenceKey, ordinal);
+      // No scanner identity distinguishes ambiguous repeated occurrences across revisions.
+      // Use the immutable head and exact anchor instead of editing an unrelated old thread.
       const fingerprint = createHash('sha256')
-        .update(JSON.stringify([occurrenceKey, ordinal]))
+        .update(JSON.stringify([head, path, line, ruleId, severity]))
         .digest('hex');
+      if (seen.has(fingerprint)) continue;
+      seen.add(fingerprint);
       comments.push({
         path,
         line,

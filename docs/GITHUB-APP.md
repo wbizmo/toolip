@@ -116,7 +116,7 @@ Review publication uses a separate short-lived token scoped to that exact
 installation/repository ID; no central Toolip account or key is needed.
 Provision both immutable Git commit objects locally without executing any
 repository scripts. The signed ingress validates base and fork repository IDs,
-coalesces work per PR, and cancels on synchronize, close or draft conversion.
+coalesces work per PR, and verifies current GitHub state before cancelling on synchronize, close or draft conversion.
 The publisher checks current open non-draft base/head and fork identity before
 mutating. The private ledger at state-file.reviews holds exclusive revision
 claims; ambiguous delivery is not automatically retried. Retain it outside
@@ -124,10 +124,16 @@ scanned projects; opt out by removing pullRequestReview.
 
 The reviewer uses the canonical diff engine. Bounded inline comments contain
 only safe changed-line anchors; App-authored threads are reconciled using
-authenticated App bot identity and stable occurrence markers. Human comments
+authenticated App bot identity and exact head/line markers. Ambiguous findings across revisions receive a new verified anchor rather than editing a different thread. Human comments
 are not edited or deleted. Missing evidence is not resolved. Advisory details
 are included only from existing verified diff evidence; no fabricated fixes.
 The diff is partial, never a policy pass, and does not replace the required
 whole-project check. Local fixture API and HMAC ingress tests exercise the
 provider contract. Live webhook delivery and installation permission remain
 operator deployment qualification.
+
+Review analysis uses the unique local merge base, not the current base tip;
+the tip is retained for publication identity checks. No-write reservations
+are released; ambiguous write attempts remain claimed. Unrelated unmounted
+checkout paths do not prevent service startup, and ledger separation is
+rechecked before review execution.

@@ -28,8 +28,8 @@ Run the Toolip check after any formatter has finished staging modifications if
 you intend to validate those final bytes; avoid a second implicit scan through
 lint-staged. A manually managed pre-commit hook can invoke:
 
-    toolip pre-commit --path .
-    lint-staged
+    lint-staged || exit $?
+    toolip pre-commit --path . || exit $?
 
 The managed Toolip block runs before user logic by design. If lint-staged
 mutates the index afterward, explicitly run a final Toolip check on the

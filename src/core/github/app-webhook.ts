@@ -83,6 +83,11 @@ export type GitHubAppWebhookOptions = {
     summary: GitHubAppScanSummary,
     signal: AbortSignal
   ) => Promise<void>;
+  verifyPullRequestEvent?: (
+    work: GitHubAppScanWork,
+    repository: GitHubAppRepository,
+    signal: AbortSignal
+  ) => Promise<boolean>;
   maxConcurrentScans?: number;
   maxQueuedScans?: number;
   scanTimeoutMs?: number;
@@ -632,6 +637,7 @@ export class GitHubAppWebhookService {
   private readonly activeControllers = new Set<AbortController>();
   private readonly controllerInstallations = new Map<AbortController, number>();
   private readonly controllerPrs = new Map<AbortController, string>();
+  private readonly pendingPrEvents = new Set<string>();
   private readonly server: Server;
 
   constructor(private readonly options: GitHubAppWebhookOptions) {
@@ -947,6 +953,101 @@ export class GitHubAppWebhookService {
         status: 503,
         body: { accepted: false, reason: 'service-closed' }
       };
+    if (work.kind === 'pull-request') {
+      if (!repository.pullRequestReview) {
+        if (!(await this.claimPersistentDelivery(deliveryId)))
+          return { status: 202, body: { accepted: true, duplicate: true } };
+        this.rememberDelivery(deliveryId, 'complete');
+        return { status: 202, body: { accepted: true, ignored: true } };
+      }
+      const key = this.prKey(work);
+      if (
+        !this.options.verifyPullRequestEvent ||
+        this.pendingPrEvents.has(key) ||
+        this.pendingPrEvents.size >= this.queueLimit
+      )
+        return {
+          status: 503,
+          body: { accepted: false, reason: 'pr-state-verification-unavailable' }
+        };
+      this.pendingPrEvents.add(key);
+      try {
+        let current: boolean;
+        try {
+          current = await this.options.verifyPullRequestEvent(
+            work,
+            repository,
+            AbortSignal.timeout(15000)
+          );
+        } catch {
+          return {
+            status: 503,
+            body: {
+              accepted: false,
+              reason: 'pr-state-verification-unavailable'
+            }
+          };
+        }
+        if (this.closed || this.suspendedInstallations.has(work.installationId))
+          return {
+            status: 503,
+            body: { accepted: false, reason: 'pr-service-unavailable' }
+          };
+        if (!current) {
+          if (!(await this.claimPersistentDelivery(deliveryId)))
+            return { status: 202, body: { accepted: true, duplicate: true } };
+          this.rememberDelivery(deliveryId, 'complete');
+          return { status: 202, body: { accepted: true, ignored: true } };
+        }
+        const replacement = this.queue.some(
+          (item) =>
+            item.work.kind === 'pull-request' && this.prKey(item.work) === key
+        );
+        if (
+          !work.closed &&
+          !replacement &&
+          this.queue.length >= this.queueLimit
+        )
+          return {
+            status: 503,
+            body: { accepted: false, reason: 'scan-queue-full' }
+          };
+        if (!(await this.claimPersistentDelivery(deliveryId)))
+          return { status: 202, body: { accepted: true, duplicate: true } };
+        // Same-PR admissions are serialized, so delayed events cannot displace an
+        // already admitted current head. Verify external identity before cancellation.
+        for (let i = this.queue.length - 1; i >= 0; i--) {
+          const item = this.queue[i];
+          if (
+            item?.work.kind === 'pull-request' &&
+            this.prKey(item.work) === key
+          ) {
+            this.queue.splice(i, 1);
+            this.rememberDelivery(item.work.deliveryId, 'complete');
+          }
+        }
+        for (const [controller, active] of this.controllerPrs)
+          if (active === key)
+            controller.abort(new Error('pull-request-superseded'));
+        if (work.closed) {
+          this.rememberDelivery(deliveryId, 'complete');
+          return { status: 202, body: { accepted: true, ignored: true } };
+        }
+        this.rememberDelivery(deliveryId, 'pending');
+        this.queue.push({ work: Object.freeze(work), repository });
+        await this.writeAudit({
+          event: 'scan-queued',
+          kind: work.kind,
+          repository: work.repository,
+          revision: work.revision,
+          deliveryId
+        });
+        this.pump();
+        return { status: 202, body: { accepted: true } };
+      } finally {
+        this.pendingPrEvents.delete(key);
+      }
+    }
     if (this.queue.length >= this.queueLimit)
       return {
         status: 503,
@@ -954,31 +1055,6 @@ export class GitHubAppWebhookService {
       };
     if (!(await this.claimPersistentDelivery(deliveryId)))
       return { status: 202, body: { accepted: true, duplicate: true } };
-    if (work.kind === 'pull-request') {
-      if (!repository.pullRequestReview) {
-        this.rememberDelivery(deliveryId, 'complete');
-        return { status: 202, body: { accepted: true, ignored: true } };
-      }
-      const key = this.prKey(work);
-      for (let i = this.queue.length - 1; i >= 0; i--) {
-        const item = this.queue[i];
-        if (
-          item &&
-          item.work.kind === 'pull-request' &&
-          this.prKey(item.work) === key
-        ) {
-          this.queue.splice(i, 1);
-          this.rememberDelivery(item.work.deliveryId, 'complete');
-        }
-      }
-      for (const [controller, active] of this.controllerPrs)
-        if (active === key)
-          controller.abort(new Error('pull-request-superseded'));
-      if (work.closed) {
-        this.rememberDelivery(deliveryId, 'complete');
-        return { status: 202, body: { accepted: true, ignored: true } };
-      }
-    }
     this.rememberDelivery(deliveryId, 'pending');
     this.queue.push({ work: Object.freeze(work), repository });
     await this.writeAudit({

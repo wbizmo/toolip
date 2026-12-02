@@ -244,6 +244,8 @@ export async function buildSecurityScorecard(
           const value = await dependencyScan(context.root, {
             budget,
             offline: options.offline,
+            providerCache: options.cache,
+            maxProviderAgeMs: options.maxAdvisoryAgeMs,
             allowPublicScope: options.allowPublicScope,
             npmProvenancePolicy: options.npmProvenancePolicy,
             fileSource,

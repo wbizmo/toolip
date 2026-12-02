@@ -69,3 +69,21 @@ describe('GitHub App PR review payload', () => {
     expect(result.body).not.toContain('clean');
   });
 });
+
+it('does not conflate a surviving finding with a removed occurrence', () => {
+  const entry = scan.inlineReviewComments[0];
+  if (!entry) throw new Error('fixture missing');
+  const first = { ...entry, line: 2 };
+  const second = { ...first, line: 4 };
+  const before = buildPullRequestReview(
+    { ...scan, inlineReviewComments: [first, second] },
+    base,
+    head
+  );
+  const after = buildPullRequestReview(
+    { ...scan, headCommit: 'c'.repeat(40), inlineReviewComments: [second] },
+    base,
+    'c'.repeat(40)
+  );
+  expect(after.comments[0]?.body).not.toBe(before.comments[0]?.body);
+});

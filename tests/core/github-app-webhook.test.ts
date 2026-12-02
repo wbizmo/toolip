@@ -960,6 +960,7 @@ describe('opt-in pull_request ingress', () => {
         }
       ],
       maxConcurrentScans: 1,
+      verifyPullRequestEvent: async () => true,
       scan: async (work, _repo, signal) => {
         scans.push(work);
         signals.push(signal);
@@ -1020,6 +1021,102 @@ describe('opt-in pull_request ingress', () => {
     await new Promise((r) => setTimeout(r, 30));
     expect(signals[1]?.aborted).toBe(true);
     expect(scans).toHaveLength(2);
+  });
+  it('does not let a delayed event cancel the current review', async () => {
+    const scans: GitHubAppScanWork[] = [];
+    const signals: AbortSignal[] = [];
+    const currentHead = 'c'.repeat(40);
+    const service = new GitHubAppWebhookService({
+      webhookSecret: secret,
+      repositories: [
+        {
+          name: 'acme/service',
+          installationId: 42,
+          repositoryId: 123,
+          root: os.tmpdir(),
+          pullRequestReview: true
+        }
+      ],
+      verifyPullRequestEvent: async (work) => work.revision === currentHead,
+      scan: async (work, _repo, signal) => {
+        scans.push(work);
+        signals.push(signal);
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) resolve();
+          else
+            signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+        return { status: 'incomplete', findingCount: 0 };
+      }
+    });
+    roots.push(() => service.close());
+    expect(
+      (
+        await request(
+          service,
+          'pull_request',
+          'current-head',
+          prPayload('synchronize', currentHead)
+        )
+      ).status
+    ).toBe(202);
+    await viWaitFor(() => expect(scans).toHaveLength(1));
+    expect(
+      (
+        await request(
+          service,
+          'pull_request',
+          'delayed-head',
+          prPayload('opened')
+        )
+      ).body.ignored
+    ).toBe(true);
+    expect(signals[0]?.aborted).toBe(false);
+    expect(scans).toHaveLength(1);
+  });
+  it('admits cancellation when the scan queue is full', async () => {
+    const signals: AbortSignal[] = [];
+    const service = new GitHubAppWebhookService({
+      webhookSecret: secret,
+      repositories: [
+        {
+          name: 'acme/service',
+          installationId: 42,
+          repositoryId: 123,
+          root: os.tmpdir(),
+          pullRequestReview: true
+        }
+      ],
+      maxConcurrentScans: 1,
+      maxQueuedScans: 1,
+      verifyPullRequestEvent: async () => true,
+      scan: async (_work, _repo, signal) => {
+        signals.push(signal);
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) resolve();
+          else
+            signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+        return { status: 'incomplete', findingCount: 0 };
+      }
+    });
+    roots.push(() => service.close());
+    await request(service, 'pull_request', 'active-pr', prPayload('opened'));
+    await viWaitFor(() => expect(signals).toHaveLength(1));
+    expect(
+      (await request(service, 'push', 'queued-push', payload())).status
+    ).toBe(202);
+    expect(
+      (
+        await request(
+          service,
+          'pull_request',
+          'close-active',
+          prPayload('closed')
+        )
+      ).status
+    ).toBe(202);
+    expect(signals[0]?.aborted).toBe(true);
   });
   it('does not start a review when repository opt-in is absent', async () => {
     const service = new GitHubAppWebhookService({
