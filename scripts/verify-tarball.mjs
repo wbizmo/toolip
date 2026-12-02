@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import crossSpawn from 'cross-spawn';
 import os from 'node:os';
@@ -12,7 +12,7 @@ function runExecutable(command, args, options) {
   if (result.error) throw result.error;
   if (result.status !== 0) {
     throw new Error(
-      `Packed artifact command failed (${result.status ?? result.signal}): ${command}`
+      `Packed artifact command failed (${result.status ?? result.signal}): ${command}\n${String(result.stderr ?? '').slice(-4000)}`
     );
   }
   return result.stdout;
@@ -58,21 +58,32 @@ for (const requiredFile of requiredFiles) {
 const prefix = await mkdtemp(path.join(os.tmpdir(), 'toolip-packed-install-'));
 
 try {
-  runExecutable(
+  // Use the npm CLI beside the trusted Node executable on native Windows.
+  // Git Bash can expose an extensionless shell shim that native spawn cannot use.
+  const npmCli = path.join(
+    path.dirname(process.execPath),
+    'node_modules',
     'npm',
-    [
-      'install',
-      '--global',
-      '--ignore-scripts',
-      '--prefix',
-      prefix,
-      path.resolve(root, tarball)
-    ],
-    {
+    'bin',
+    'npm-cli.js'
+  );
+  const installArgs = [
+    'install',
+    '--global',
+    '--ignore-scripts',
+    '--prefix',
+    prefix,
+    path.resolve(root, tarball)
+  ];
+  if (process.platform === 'win32') {
+    await access(npmCli);
+    execFileSync(process.execPath, [npmCli, ...installArgs], {
       cwd: root,
       stdio: 'pipe'
-    }
-  );
+    });
+  } else {
+    execFileSync('npm', installArgs, { cwd: root, stdio: 'pipe' });
+  }
 
   const binary =
     process.platform === 'win32'
