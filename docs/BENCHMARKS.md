@@ -757,3 +757,36 @@ p50/p95 claim. It qualifies the harness and these bounded 100k/250k fixtures,
 but does not satisfy the later 500k/1M/2M and 10M campaign in #86, establish a
 cross-platform performance ceiling, or turn explicit Cargo unknowns into clean
 results.
+
+## Batch 09 corrected byte-profile acceptance — 2026-12-02
+
+The corrected 2 KiB AST component-planning campaign passed
+[hosted run 46764976603](https://github.com/wbizmo/toolip-playground/actions/runs/46764976603).
+The exact historical
+[45 JSONL rows](https://github.com/wbizmo/toolip-playground/blob/158fcfcbfe1d638805adef9cebce993cdba5735a/evidence/ast-2k-45-measurements.jsonl)
+retain their original working-tree provenance. The correction was merged in
+#145. All 45 rows have complete coverage of size + 3 files, zero
+skipped/failed inputs, all ten planted findings and zero provider calls.
+Five repeats per size/pass; nearest-rank p95 is the maximum of five.
+
+Linux x64, Node 24.22.1, AMD EPYC 9V74, four logical CPUs.
+Values below are median/p95 wall seconds and maximum sampled RSS MiB:
+
+- 1k: cold 1.373/1.577/461; warm 0.698/0.766/471; incremental
+  1.167/1.246/505.
+- 10k: cold 6.664/6.754/662; warm 1.871/1.876/744; incremental
+  2.254/2.259/769.
+- 50k: cold 29.207/29.233/1123; warm 6.744/6.771/1337; incremental
+  7.056/7.160/1545.
+
+Median cold reads were 1,003/10,003/50,003; warm zero and incremental
+one. Maximum sampled 50k heap was 388/550/724 MiB, respectively.
+Median cold throughput at 50k was 1,712 covered files/s. These are
+observations, not guarantees, and the 2 KiB profile must not be
+compared as if identical to earlier smaller source fixtures.
+
+The remaining four dimensional profiles and six retention/fuzz platform
+cells passed in
+[run 46755985142](https://github.com/wbizmo/toolip-playground/actions/runs/46755985142).
+Its incomplete byte-profile result remains historical evidence, not
+retroactively relabeled. Later qualification belongs to #110 and #55.
