@@ -177,9 +177,9 @@ const dangerous = [
 const unsupportedToolchainCommand =
   /\b(?:cargo|rustc|go|python(?:3(?:\.\d+)?)?|pip(?:3(?:\.\d+)?)?|pipenv|pdm|rye|hatch|uv|poetry|conda|mamba|pixi|composer|mvnw?|gradlew?|dotnet|nuget|msbuild|java|javac|ruby|bundle|perl|pytest|tox|make|just|task|deno|pnpm|yarn|bun|docker|podman|corepack)\b[ \t]+\S/iu;
 const unsupportedToolchainSpawn =
-  /\b(?:spawn|spawnSync|execFile|execFileSync|execSync|exec|Command\.new|Command::new|exec\.Command|ProcessBuilder|subprocess\.(?:run|Popen|call)|os\.system|system|shell_exec|proc_open|popen)\s*\([\s\S]{0,160}?['"](?:cargo|rustc|go|python(?:3(?:\.\d+)?)?|pip(?:3(?:\.\d+)?)?|pipenv|pdm|rye|hatch|uv|poetry|conda|mamba|pixi|composer|mvnw?|gradlew?|dotnet|nuget|msbuild|java|javac|ruby|bundle|perl|pytest|tox|make|just|task|deno|npm(?:\.cmd)?|npx(?:\.cmd)?|pnpm|yarn|bun|docker|podman|corepack)['"]/iu;
+  /\b(?:spawn|spawnSync|execFile|execFileSync|execSync|exec|Command\.new|Command::new|exec\.Command|ProcessBuilder|subprocess\.(?:run|Popen|call|check_call|check_output))\s*\(\s*(?:\[\s*)?(['"])(?:cargo|rustc|go|python(?:3(?:\.\d+)?)?|pip(?:3(?:\.\d+)?)?|pipenv|pdm|rye|hatch|uv|poetry|conda|mamba|pixi|composer|mvnw?|gradlew?|dotnet|nuget|msbuild|java|javac|ruby|bundle|perl|pytest|tox|make|just|task|deno|npm(?:\.cmd)?|npx(?:\.cmd)?|pnpm|yarn|bun|docker|podman|corepack)\1/iu;
 const unsupportedToolchainShellCommand =
-  /\b(?:exec|execSync|os\.system|system|shell_exec|proc_open|popen|subprocess\.(?:run|Popen|call))\s*\(\s*['"]\s*(?:cargo|rustc|go|python(?:3(?:\.\d+)?)?|pip(?:3(?:\.\d+)?)?|pipenv|pdm|rye|hatch|uv|poetry|conda|mamba|pixi|composer|mvnw?|gradlew?|dotnet|nuget|msbuild|java|javac|ruby|bundle|perl|pytest|tox|make|just|task|deno|npm(?:\.cmd)?|npx(?:\.cmd)?|pnpm|yarn|bun|docker|podman|corepack)\b/iu;
+  /\b(?:exec|execSync|os\.system|system|shell_exec|proc_open|popen|subprocess\.(?:run|Popen|call))\s*\(\s*(['"])\s*(?:cargo|rustc|go|python(?:3(?:\.\d+)?)?|pip(?:3(?:\.\d+)?)?|pipenv|pdm|rye|hatch|uv|poetry|conda|mamba|pixi|composer|mvnw?|gradlew?|dotnet|nuget|msbuild|java|javac|ruby|bundle|perl|pytest|tox|make|just|task|deno|npm(?:\.cmd)?|npx(?:\.cmd)?|pnpm|yarn|bun|docker|podman|corepack)\b/iu;
 const npmResolutionSubcommands = new Set([
   'add',
   'create',
@@ -3342,39 +3342,59 @@ function inspectGoModuleFiles(repo, commit, tree) {
 
 export function inspectDependencyChanges(repo, baseSha, headSha, mergeSha) {
   const reasons = [];
+  const baseTree = parseTree(
+    git(repo, ['ls-tree', '-rz', '--full-tree', baseSha])
+  );
   const headTree = parseTree(
     git(repo, ['ls-tree', '-rz', '--full-tree', headSha])
   );
   const mergeTree = mergeSha
     ? parseTree(git(repo, ['ls-tree', '-rz', '--full-tree', mergeSha]))
     : headTree;
-  if (headTree.blobs.some((blob) => /(?:^|\/)\.npmrc$/iu.test(blob.path)))
-    reasons.push('unsupported-npm-registry-configuration');
-  const unsupportedLockfiles = headTree.blobs
-    .map((blob) => blob.path)
-    .filter(
-      (name) =>
-        !isDependencyFixturePath(name) &&
-        name !== 'package-lock.json' &&
-        /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|deno\.lock|pdm\.lock|uv\.lock|pixi\.lock|conda-lock\.ya?ml)$/iu.test(
-          name
-        )
+  const entriesByPath = (tree) =>
+    new Map(
+      [...tree.blobs, ...tree.links].map((entry) => [
+        entry.path,
+        String(entry.mode) + ':' + entry.oid
+      ])
     );
+  const baseEntries = entriesByPath(baseTree);
+  const headEntries = entriesByPath(headTree);
+  const mergeEntries = entriesByPath(mergeTree);
+  const allPaths = new Set([
+    ...baseEntries.keys(),
+    ...headEntries.keys(),
+    ...mergeEntries.keys()
+  ]);
+  const changedInputPaths = [...allPaths].filter(
+    (name) =>
+      baseEntries.get(name) !== headEntries.get(name) ||
+      baseEntries.get(name) !== mergeEntries.get(name)
+  );
+  if (changedInputPaths.some((name) => /(?:^|\/)\.npmrc$/iu.test(name)))
+    reasons.push('unsupported-npm-registry-configuration');
+  const unsupportedLockfilePath =
+    /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|deno\.lock|pdm\.lock|uv\.lock|pixi\.lock|conda-lock\.ya?ml)$/iu;
+  const unsupportedLockfiles = changedInputPaths.filter(
+    (name) =>
+      !isDependencyFixturePath(name) &&
+      name !== 'package-lock.json' &&
+      unsupportedLockfilePath.test(name)
+  );
   if (unsupportedLockfiles.length > 0)
     reasons.push('unsupported-lockfile-format');
-  const unsupportedEcosystemInputs = headTree.blobs.some(
-    (blob) =>
-      !isDependencyFixturePath(blob.path) &&
-      /(?:^|\/)(?:go\.work|go\.work\.sum|vendor\/modules\.txt|\.cargo\/config(?:\.toml)?|uv\.(?:lock|toml)|pdm\.(?:lock|toml)|pixi\.(?:lock|toml)|conda-lock\.ya?ml|environment\.ya?ml|deno\.(?:jsonc?|lock)|poetry\.lock|Pipfile(?:\.lock)?|pyproject\.toml|setup\.(?:py|cfg)|requirements(?:-[^/]+)?\.(?:txt|in)|constraints(?:-[^/]+)?\.txt|Gemfile(?:\.lock)?|[^/]+\.gemspec|\.bundle\/config|composer\.json|composer\.lock|pom\.xml|\.mvn\/(?:extensions\.xml|maven\.config|wrapper\/maven-wrapper\.properties)|gradle\.lockfile|gradle\.properties|libs\.versions\.toml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?)$/iu.test(
-        blob.path
-      )
+  const unsupportedEcosystemInputPath =
+    /(?:^|\/)(?:go\.work|go\.work\.sum|vendor\/modules\.txt|\.cargo\/config(?:\.toml)?|uv\.(?:lock|toml)|pdm\.(?:lock|toml)|pixi\.(?:lock|toml)|conda-lock\.ya?ml|environment\.ya?ml|deno\.(?:jsonc?|lock)|poetry\.lock|Pipfile(?:\.lock)?|pyproject\.toml|setup\.(?:py|cfg)|requirements(?:-[^/]+)?\.(?:txt|in)|constraints(?:-[^/]+)?\.txt|Gemfile(?:\.lock)?|[^/]+\.gemspec|\.bundle\/config|composer\.json|composer\.lock|pom\.xml|\.mvn\/(?:extensions\.xml|maven\.config|wrapper\/maven-wrapper\.properties)|gradle\.lockfile|gradle\.properties|libs\.versions\.toml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?)$/iu;
+  const unsupportedAdditionalEcosystemInputPath =
+    /(?:^|\/)(?:Package\.resolved|Package\.swift|Podfile(?:\.lock)?|Cartfile(?:\.resolved)?|pubspec\.(?:yaml|lock)|mix\.(?:exs|lock)|packages\.(?:lock\.json|config)|project\.assets\.json|NuGet\.Config|Directory\.(?:Packages|Build)\.(?:props|targets)|global\.json|[^/]+\.(?:csproj|fsproj|vbproj|sln|slnx))$/iu;
+  const unsupportedEcosystemInputs = changedInputPaths.some(
+    (name) =>
+      !isDependencyFixturePath(name) && unsupportedEcosystemInputPath.test(name)
   );
-  const unsupportedAdditionalEcosystemInputs = headTree.blobs.some(
-    (blob) =>
-      !isDependencyFixturePath(blob.path) &&
-      /(?:^|\/)(?:Package\.resolved|Package\.swift|Podfile(?:\.lock)?|Cartfile(?:\.resolved)?|pubspec\.(?:yaml|lock)|mix\.(?:exs|lock)|packages\.(?:lock\.json|config)|project\.assets\.json|NuGet\.Config|Directory\.(?:Packages|Build)\.(?:props|targets)|global\.json|[^/]+\.(?:csproj|fsproj|vbproj|sln|slnx))$/iu.test(
-        blob.path
-      )
+  const unsupportedAdditionalEcosystemInputs = changedInputPaths.some(
+    (name) =>
+      !isDependencyFixturePath(name) &&
+      unsupportedAdditionalEcosystemInputPath.test(name)
   );
   if (unsupportedEcosystemInputs || unsupportedAdditionalEcosystemInputs)
     reasons.push('unsupported-dependency-ecosystem-provenance');
