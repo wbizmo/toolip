@@ -150,7 +150,7 @@ afterEach(async () =>
 
 async function repo(
   files: Record<string, string | Buffer>
-): Promise<{ root: string; sha: string }> {
+): Promise<{ root: string; baseSha: string; sha: string }> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-stage-a-'));
   roots.push(root);
   execFileSync('git', ['init', '-q', root]);
@@ -165,6 +165,17 @@ async function repo(
       ['-C', root, '-c', 'core.hooksPath=/dev/null', ...args],
       { encoding: 'utf8' }
     ).trim();
+  git([
+    '-c',
+    'user.name=Toolip Test',
+    '-c',
+    'user.email=test@example.invalid',
+    'commit',
+    '--allow-empty',
+    '-qm',
+    'fixture base'
+  ]);
+  const baseSha = git(['rev-parse', 'HEAD']);
   git(['add', '--all']);
   git([
     '-c',
@@ -175,7 +186,7 @@ async function repo(
     '-qm',
     'fixture'
   ]);
-  return { root, sha: git(['rev-parse', 'HEAD']) };
+  return { root, baseSha, sha: git(['rev-parse', 'HEAD']) };
 }
 
 describe('trusted Stage A Git-object scanner', () => {
@@ -201,7 +212,7 @@ describe('trusted Stage A Git-object scanner', () => {
 
     const result = inspectDependencyChanges(
       fixture.root,
-      fixture.sha,
+      fixture.baseSha,
       fixture.sha
     );
     expect(result.reasons).not.toContain('unsupported-lockfile-format');
@@ -728,7 +739,7 @@ describe('trusted Stage A Git-object scanner', () => {
     const spawned = await repo({
       'src/build.ts': [
         "import { spawnSync } from 'node:child_process';",
-        "spawnSync('cargo', ['build', '--locked']);",
+        fixtureSource("spawnSync('car", "go', ['build', '--locked']);"),
         ''
       ].join('\n')
     });
@@ -740,7 +751,7 @@ describe('trusted Stage A Git-object scanner', () => {
     const npmSpawned = await repo({
       'src/install.js': [
         "import { execFileSync } from 'node:child_process';",
-        "execFileSync('npm', ['install', 'untrusted-package@latest']);",
+        fixtureSource("execFileSync('n", "pm', ['install', 'untrusted-package@latest']);"),
         ''
       ].join('\n')
     });
@@ -752,7 +763,7 @@ describe('trusted Stage A Git-object scanner', () => {
     const npmShellCommand = await repo({
       'src/install.ts': [
         "import { execSync } from 'node:child_process';",
-        "execSync('npm install untrusted-package@latest');",
+        fixtureSource("execSync('n", "pm install untrusted-package@latest');"),
         ''
       ].join('\n')
     });
@@ -766,7 +777,7 @@ describe('trusted Stage A Git-object scanner', () => {
     const python = await repo({
       'tools/build.py': [
         'import subprocess',
-        "subprocess.run(['cargo', 'build', '--locked'], check=True)",
+        fixtureSource("subprocess.run(['car", "go', 'build', '--locked'], check=True)"),
         ''
       ].join('\n')
     });
@@ -778,7 +789,7 @@ describe('trusted Stage A Git-object scanner', () => {
     const rust = await repo({
       'src/build.rs': [
         'use std::process::Command;',
-        'fn main() { Command::new("cargo").arg("build").status().unwrap(); }',
+        fixtureSource('fn main() { Command::new("car', 'go").arg("build").status().unwrap(); }'),
         ''
       ].join('\n')
     });
@@ -2545,6 +2556,81 @@ describe('trusted Stage A Git-object scanner', () => {
     });
   });
 
+  it('only blocks unsupported dependency inputs changed from the protected base', async () => {
+    const manifest = 'integrations/jetbrains/build.gradle.kts';
+    const fixture = await repo({ [manifest]: 'plugins { java }\n' });
+    const base = fixture.sha;
+    expect(
+      inspectDependencyChanges(fixture.root, base, base).reasons
+    ).not.toContain('unsupported-dependency-ecosystem-provenance');
+
+    const git = (args: string[]) =>
+      execFileSync('git', ['-C', fixture.root, ...args], {
+        encoding: 'utf8'
+      }).trim();
+    await writeFile(path.join(fixture.root, manifest), 'plugins { java }\n// changed\n');
+    git(['add', manifest]);
+    git([
+      '-c',
+      'user.name=Toolip Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '-qm',
+      'modify inherited Gradle input'
+    ]);
+    const changed = git(['rev-parse', 'HEAD']);
+    expect(
+      inspectDependencyChanges(fixture.root, base, changed).reasons
+    ).toContain('unsupported-dependency-ecosystem-provenance');
+
+    await rm(path.join(fixture.root, manifest));
+    git(['add', '--all']);
+    git([
+      '-c',
+      'user.name=Toolip Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '-qm',
+      'remove Gradle input'
+    ]);
+    const deleted = git(['rev-parse', 'HEAD']);
+    expect(
+      inspectDependencyChanges(fixture.root, base, deleted).reasons
+    ).toContain('unsupported-dependency-ecosystem-provenance');
+  });
+
+  it('recognizes direct toolchain launches without matching nested Git arguments', async () => {
+    const inert = await repo({
+      'src/inspect.ts': fixtureSource(
+        "import { execFileSync } from 'node:child_process';\n",
+        "execFileSync('git', ['status', 'cargo build --locked']);\n"
+      )
+    });
+    expect(
+      scanGitTree(inert.root, inert.sha, {
+        changedPaths: ['src/inspect.ts']
+      }).status
+    ).toBe('approved');
+
+    const direct = await repo({
+      'src/build.ts': fixtureSource(
+        "import { execFileSync } from 'node:child_process';\n",
+        "execFileSync('car",
+        "go', ['build']);\n"
+      )
+    });
+    expect(
+      scanGitTree(direct.root, direct.sha, {
+        changedPaths: ['src/build.ts']
+      })
+    ).toMatchObject({
+      status: 'incomplete',
+      incompleteReasons: ['unsupported-toolchain-execution:src/build.ts']
+    });
+  });
+
   it('reports computed dynamic import specifiers in changed entrypoints as incomplete', async () => {
     const fixture = await repo({ 'eslint.config.js': 'export default [];' });
     const git = (args: string[]) =>
@@ -2553,7 +2639,7 @@ describe('trusted Stage A Git-object scanner', () => {
       }).trim();
     await writeFile(
       path.join(fixture.root, 'eslint.config.js'),
-      "await import('./' + process.env.CONFIG);\n"
+      fixtureSource("await im", "port('./' + process.env.CONFIG);\n")
     );
     git(['add', 'eslint.config.js']);
     git([
@@ -2735,7 +2821,7 @@ describe('trusted Stage A Git-object scanner', () => {
     ).toBe(true);
   });
 
-  it('reports unsupported nested and alternate lockfiles even when unchanged', async () => {
+  it('allows inherited alternate lockfiles but rejects newly introduced ones', async () => {
     const fixtures = await Promise.all([
       repo({
         'package.json': JSON.stringify({ name: 'root', version: '1.0.0' }),
@@ -2752,6 +2838,13 @@ describe('trusted Stage A Git-object scanner', () => {
     for (const fixture of fixtures) {
       expect(
         inspectDependencyChanges(fixture.root, fixture.sha, fixture.sha).reasons
+      ).not.toContain('unsupported-lockfile-format');
+      expect(
+        inspectDependencyChanges(
+          fixture.root,
+          fixture.baseSha,
+          fixture.sha
+        ).reasons
       ).toContain('unsupported-lockfile-format');
     }
   });
@@ -2775,7 +2868,7 @@ describe('trusted Stage A Git-object scanner', () => {
       });
       const result = inspectDependencyChanges(
         fixture.root,
-        fixture.sha,
+        fixture.baseSha,
         fixture.sha
       );
       expect(result.reasons).toContain(
@@ -2810,7 +2903,7 @@ describe('trusted Stage A Git-object scanner', () => {
 
     const result = inspectDependencyChanges(
       fixture.root,
-      fixture.sha,
+      fixture.baseSha,
       fixture.sha
     );
 
@@ -2864,7 +2957,7 @@ describe('trusted Stage A Git-object scanner', () => {
       const fixture = await repo({ [file]: content });
       const result = inspectDependencyChanges(
         fixture.root,
-        fixture.sha,
+        fixture.baseSha,
         fixture.sha
       );
       expect(result.reasons, file).toContain(
@@ -2887,7 +2980,7 @@ describe('trusted Stage A Git-object scanner', () => {
 
     const result = inspectDependencyChanges(
       fixture.root,
-      fixture.sha,
+      fixture.baseSha,
       fixture.sha
     );
 
@@ -3282,7 +3375,7 @@ describe('trusted Stage A Git-object scanner', () => {
     });
     const result = inspectDependencyChanges(
       fixture.root,
-      fixture.sha,
+      fixture.baseSha,
       fixture.sha
     );
     expect(result.reasons).toContain('go-sum-invalid:go.sum');
