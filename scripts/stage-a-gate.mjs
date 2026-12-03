@@ -385,6 +385,67 @@ function hasDynamicShellCommandResolution(source) {
   );
 }
 
+// Recognize the two fixed, scripts-disabled installs used by the protected
+// workflow. This does not authorize a workflow/trust-root change: that review
+// is independent. A different shell, command, environment, condition or cwd
+// falls back to ordinary conservative analysis.
+function protectedNpmInstallStep(sourcePath, jobName, step, environment, cwd) {
+  if (
+    sourcePath !== '.github/workflows/stage-a.yml' ||
+    jobName !== 'scan' ||
+    step.shell !== 'bash'
+  )
+    return false;
+  const runnerTemp = '$' + '{{ runner.temp }}';
+  const globalConfig = runnerTemp + '/toolip-empty-global.npmrc';
+  const auditDirectory = runnerTemp + '/toolip-stage-a-dependency-audit';
+  const isAudit = cwd === auditDirectory;
+  if (!isAudit && cwd !== '.') return false;
+  if (
+    isAudit
+      ? step.if !==
+        "steps.gate.outputs.status == 'approved' && steps.gate.outputs.dependency_audit_required == 'true'"
+      : step.if !== undefined
+  )
+    return false;
+  const expectedEnvironment = {
+    npm_config_registry: 'https://registry.npmjs.org/',
+    npm_config_userconfig: '/dev/null',
+    npm_config_globalconfig: globalConfig,
+    npm_config_cache:
+      runnerTemp +
+      (isAudit ? '/toolip-stage-a-npm-cache' : '/toolip-stage-a-scanner-cache'),
+    npm_config_ignore_scripts: 'true',
+    CI: 'true'
+  };
+  if (
+    Object.keys(environment).length !== Object.keys(expectedEnvironment).length ||
+    Object.entries(expectedEnvironment).some(
+      ([key, value]) => environment[key] !== value
+    )
+  )
+    return false;
+  const prefix = [
+    'set -euo pipefail',
+    ': > "$RUNNER_TEMP/toolip-empty-global.npmrc"',
+    'npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig="$RUNNER_TEMP/toolip-empty-global.npmrc"'
+  ];
+  const suffix = isAudit
+    ? [
+        'if npm audit signatures --ignore-scripts >"$RUNNER_TEMP/toolip-stage-a-signature-audit.log" 2>&1; then',
+        "  echo 'TOOLIP_STAGE_A_SIGNATURE_AUDIT=verified' >> \"$GITHUB_ENV\"",
+        "  echo 'Scripts-disabled install and registry signature audit passed.'",
+        'else',
+        "  echo 'Registry signature/provenance verification failed; Stage B is blocked.'",
+        '  exit 1',
+        'fi'
+      ]
+    : [
+        'npm audit signatures --ignore-scripts --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig="$RUNNER_TEMP/toolip-empty-global.npmrc"'
+      ];
+  return step.run.trim() === [...prefix, ...suffix].join('\n');
+}
+
 function hasUnsafeNpmConfigEnvironment(environment) {
   return Object.entries(environment).some(([name, value]) => {
     const normalizedName = name.toLowerCase();
@@ -3531,8 +3592,17 @@ export function workflowRunCommands(source, sourcePath = '') {
         stepDefault ?? jobDefault ?? workflowDefault ?? '.';
       const expressionSafety = inspectExpressions(text);
       const hasNpmCommand = npmCommands(text).length > 0;
+      const verifiedProtectedNpmInstall = protectedNpmInstallStep(
+        sourcePath,
+        jobName,
+        step,
+        stepEnv,
+        effectiveWorkingDirectory
+      );
       const unverifiedNpmEnvironment =
-        hasNpmCommand && hasUnsafeNpmConfigEnvironment(stepEnv);
+        hasNpmCommand &&
+        !verifiedProtectedNpmInstall &&
+        hasUnsafeNpmConfigEnvironment(stepEnv);
       const dynamicExecutableLookup = Object.keys(stepEnv).some((key) =>
         ['PATH', 'PATHEXT', 'COMSPEC', 'SHELL'].includes(key.toUpperCase())
       );
@@ -3620,6 +3690,7 @@ export function workflowRunCommands(source, sourcePath = '') {
         untrustedExpression: expressionSafety.untrusted,
         untrustedEventExpression: expressionSafety.eventDerived,
         unverifiedNpmEnvironment,
+        verifiedProtectedNpmInstall,
         dynamicExecutableLookup,
         malformedExpression:
           expressionSafety.malformed || malformedEnvironmentReference
@@ -4149,7 +4220,9 @@ function traceChangedEntrypoints(changedPaths, texts, findingPaths) {
       ? maskMarkdownNonCode(rawContent)
       : rawContent;
     if (
-      /\b(?:require|import)\s*\(\s*(?!['"])/u.test(content) ||
+      /\b(?:require|import)\s*\((?!\s*(?:"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')\s*\))/u.test(
+        content
+      ) ||
       /\b(?:node|nodejs|deno|bun|sh|bash|zsh|pwsh|powershell)\b[\s\S]{0,300}(?:\$\{|\$[A-Za-z_]|process\.env\b)/iu.test(
         content
       ) ||
@@ -4390,10 +4463,11 @@ export function scanText(name, text, incompleteReasons = []) {
       commands.some(
         (command) =>
           command.unverifiedNpmEnvironment ||
-          requiresUnverifiedNpmResolution(command.text, {
-            cwd: command.cwd,
-            allowRootCi: true
-          })
+          (!command.verifiedProtectedNpmInstall &&
+            requiresUnverifiedNpmResolution(command.text, {
+              cwd: command.cwd,
+              allowRootCi: true
+            }))
       )
     )
       incompleteReasons.push(`unverified-npm-resolution:${name}`);

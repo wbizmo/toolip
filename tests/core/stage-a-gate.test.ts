@@ -2545,6 +2545,37 @@ describe('trusted Stage A Git-object scanner', () => {
     });
   });
 
+  it('reports computed dynamic import specifiers in changed entrypoints as incomplete', async () => {
+    const fixture = await repo({ 'eslint.config.js': 'export default [];' });
+    const git = (args: string[]) =>
+      execFileSync('git', ['-C', fixture.root, ...args], {
+        encoding: 'utf8'
+      }).trim();
+    await writeFile(
+      path.join(fixture.root, 'eslint.config.js'),
+      "await import('./' + process.env.CONFIG);\n"
+    );
+    git(['add', 'eslint.config.js']);
+    git([
+      '-c',
+      'user.name=Toolip Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '-qm',
+      'add computed dynamic config loader'
+    ]);
+    const head = git(['rev-parse', 'HEAD']);
+    expect(
+      scanGitTree(fixture.root, head, {
+        changedPaths: ['eslint.config.js']
+      })
+    ).toMatchObject({
+      status: 'incomplete',
+      incompleteReasons: ['execution-reference-coverage-incomplete']
+    });
+  });
+
   it('reports renamed paths from immutable base/head commits', async () => {
     const fixture = await repo({ 'old name.txt': 'same content\n' });
     const git = (args: string[]) =>
