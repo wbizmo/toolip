@@ -2531,9 +2531,13 @@ describe('trusted Stage A Git-object scanner', () => {
       execFileSync('git', ['-C', fixture.root, ...args], {
         encoding: 'utf8'
       }).trim();
+    const dynamicImport = fixtureSource(
+      'const target = process.env.CONFIG; await imp',
+      'ort(target);\n'
+    );
     await writeFile(
       path.join(fixture.root, 'eslint.config.js'),
-      'const target = process.env.CONFIG; await import(target);\n'
+      dynamicImport
     );
     git(['add', 'eslint.config.js']);
     git([
