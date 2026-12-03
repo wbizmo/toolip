@@ -1,7 +1,30 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile
+} from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import crossSpawn from 'cross-spawn';
 import os from 'node:os';
 import path from 'node:path';
+
+// On Windows, npm and installed npm binaries are .cmd shims. Native
+// execFileSync cannot launch them; cross-spawn resolves and escapes shims
+// without enabling a general-purpose shell for arbitrary arguments.
+function runExecutable(command, args, options) {
+  const result = crossSpawn.sync(command, args, options);
+  if (result.error) throw result.error;
+  if (result.status !== 0) {
+    const diagnostic = String(result.stderr ?? '').slice(-4000);
+    throw new Error(
+      `Packed artifact command failed (${result.status ?? result.signal}): ${command}\n${diagnostic}`
+    );
+  }
+  return result.stdout;
+}
 
 const tarball = process.argv[2];
 
@@ -43,28 +66,39 @@ for (const requiredFile of requiredFiles) {
 const prefix = await mkdtemp(path.join(os.tmpdir(), 'toolip-packed-install-'));
 
 try {
-  execFileSync(
+  // Use the npm CLI beside the trusted Node executable on native Windows.
+  // Git Bash can expose an extensionless shell shim that native spawn cannot use.
+  const npmCli = path.join(
+    path.dirname(process.execPath),
+    'node_modules',
     'npm',
-    [
-      'install',
-      '--global',
-      '--ignore-scripts',
-      '--prefix',
-      prefix,
-      path.resolve(root, tarball)
-    ],
-    {
+    'bin',
+    'npm-cli.js'
+  );
+  const installArgs = [
+    'install',
+    '--global',
+    '--ignore-scripts',
+    '--prefix',
+    prefix,
+    path.resolve(root, tarball)
+  ];
+  if (process.platform === 'win32') {
+    await access(npmCli);
+    execFileSync(process.execPath, [npmCli, ...installArgs], {
       cwd: root,
       stdio: 'pipe'
-    }
-  );
+    });
+  } else {
+    execFileSync('npm', installArgs, { cwd: root, stdio: 'pipe' });
+  }
 
   const binary =
     process.platform === 'win32'
       ? path.join(prefix, 'toolip.cmd')
       : path.join(prefix, 'bin', 'toolip');
 
-  const version = execFileSync(binary, ['--version'], {
+  const version = runExecutable(binary, ['--version'], {
     cwd: root,
     encoding: 'utf8'
   }).trim();
@@ -75,20 +109,20 @@ try {
     );
   }
 
-  execFileSync(binary, ['self-test'], {
+  runExecutable(binary, ['self-test'], {
     cwd: root,
     stdio: 'pipe'
   });
 
-  execFileSync(binary, ['--help'], {
+  runExecutable(binary, ['--help'], {
     cwd: root,
     stdio: 'pipe'
   });
-  execFileSync(binary, ['npm-attestation', '--help'], {
+  runExecutable(binary, ['npm-attestation', '--help'], {
     cwd: root,
     stdio: 'pipe'
   });
-  execFileSync(binary, ['npm-attestation', 'verify', '--help'], {
+  runExecutable(binary, ['npm-attestation', 'verify', '--help'], {
     cwd: root,
     stdio: 'pipe'
   });
@@ -103,7 +137,7 @@ try {
   );
   await writeFile(path.join(fixture, 'ok.ts'), 'export const value = 1;\n');
   const astOutput = JSON.parse(
-    execFileSync(binary, ['ast-scan', '--path', fixture, '--json'], {
+    runExecutable(binary, ['ast-scan', '--path', fixture, '--json'], {
       cwd: root,
       encoding: 'utf8'
     })
@@ -117,10 +151,9 @@ try {
     );
   }
 
-  // MCP stdio smoke test against the installed tarball (issue #50). The
-  // .cmd shim on Windows needs a shell, so it is covered by the source-tree
-  // stdio test there instead.
-  if (process.platform !== 'win32') {
+  // Run MCP from the installed package on every platform. The Windows
+  // stdio transport launches Node directly instead of spawning a .cmd shim.
+  {
     const { Client } =
       await import('@modelcontextprotocol/sdk/client/index.js');
     const { StdioClientTransport } =
@@ -129,8 +162,24 @@ try {
     try {
       await client.connect(
         new StdioClientTransport({
-          command: binary,
-          args: ['mcp', '--allow-root', prefix],
+          command: process.platform === 'win32' ? process.execPath : binary,
+          args: [
+            ...(process.platform === 'win32'
+              ? [
+                  path.join(
+                    prefix,
+                    'node_modules',
+                    'toolip',
+                    'dist',
+                    'src',
+                    'index.js'
+                  )
+                ]
+              : []),
+            'mcp',
+            '--allow-root',
+            prefix
+          ],
           stderr: 'pipe'
         })
       );
