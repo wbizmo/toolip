@@ -41,6 +41,8 @@ async function streamGitLog(
         `--max-count=${maxCommits}`,
         '--all',
         '--no-renames',
+        '--no-ext-diff',
+        '--no-textconv',
         '--format=__TOOLIP_COMMIT__%H%x09%an%x09%aI',
         '--patch',
         '--unified=0',
