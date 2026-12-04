@@ -153,7 +153,20 @@ async function repo(
 ): Promise<{ root: string; baseSha: string; sha: string }> {
   const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-stage-a-'));
   roots.push(root);
-  execFileSync('git', ['init', '-q', root]);
+  const gitConfig = path.join(root, '.git', 'toolip-empty.gitconfig');
+  const gitEnvironment: NodeJS.ProcessEnv = {
+    ...process.env,
+    GIT_CONFIG_GLOBAL: gitConfig,
+    GIT_CONFIG_SYSTEM: gitConfig,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_OPTIONAL_LOCKS: '0',
+    GIT_NO_REPLACE_OBJECTS: '1'
+  };
+  execFileSync('git', ['init', '-q', '--template=', root], {
+    env: gitEnvironment
+  });
+  await writeFile(gitConfig, '');
   for (const [name, value] of Object.entries(files)) {
     const target = path.join(root, name);
     await mkdir(path.dirname(target), { recursive: true });
@@ -162,8 +175,8 @@ async function repo(
   const git = (args: string[]) =>
     execFileSync(
       'git',
-      ['-C', root, '-c', 'core.hooksPath=/dev/null', ...args],
-      { encoding: 'utf8' }
+      ['-C', root, '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false', ...args],
+      { encoding: 'utf8', env: gitEnvironment }
     ).trim();
   git([
     '-c',
@@ -190,6 +203,61 @@ async function repo(
 }
 
 describe('trusted Stage A Git-object scanner', () => {
+  it('does not trust a dependency process profile by archive path alone', () => {
+    const reasons: string[] = [];
+    scanText(
+      'artifact:node_modules/esbuild/lib/main.js:node_modules/esbuild',
+      "import { spawn } from 'child_process'; spawn(command, args, { shell: false });",
+      reasons
+    );
+    expect(reasons).toContain(
+      'unresolved-child-process-execution:artifact:node_modules/esbuild/lib/main.js:node_modules/esbuild'
+    );
+  });
+
+  it('distinguishes imported spawn helpers from unbound launchers', () => {
+    const importedReasons: string[] = [];
+    scanText(
+      'artifact:node_modules/example/index.js',
+      "import { spawn } from 'cross-spawn';\\nspawn(command, args);",
+      importedReasons
+    );
+    expect(importedReasons).not.toContain(
+      'unresolved-child-process-execution:artifact:node_modules/example/index.js'
+    );
+
+    const sparseBindingReasons: string[] = [];
+    scanText(
+      'artifact:node_modules/example/sparse.js',
+      'const [, spawn] = helpers; spawn(command, args);',
+      sparseBindingReasons
+    );
+    expect(sparseBindingReasons).not.toContain(
+      'unresolved-child-process-execution:artifact:node_modules/example/sparse.js'
+    );
+
+    const unboundReasons: string[] = [];
+    scanText(
+      'artifact:node_modules/example/unbound.js',
+      'spawn(command, args);',
+      unboundReasons
+    );
+    expect(unboundReasons).toContain(
+      'unresolved-child-process-execution:artifact:node_modules/example/unbound.js'
+    );
+  });
+
+  it('does not confuse NodeJS.ProcessEnv with a Node.js launcher', async () => {
+    const fixture = await repo({
+      'src/config.ts': 'const env: NodeJS.ProcessEnv = process.env;\\n'
+    });
+    expect(
+      scanGitTree(fixture.root, fixture.sha, {
+        changedPaths: ['src/config.ts']
+      })
+    ).toMatchObject({ status: 'approved' });
+  });
+
   it('does not read prose beginning with executable as a source signature', async () => {
     const fixture = await repo({
       'docs/release-notes.md':
@@ -704,6 +772,51 @@ describe('trusted Stage A Git-object scanner', () => {
     ).toBe('blocked');
   });
 
+  it('distinguishes inert toolchain examples from real literal and computed calls', () => {
+    const sourcePath = 'tests/core/toolchain-fixture.test.ts';
+    const reason = 'unsupported-toolchain-execution:' + sourcePath;
+    const inspect = (source: string) => {
+      const reasons: string[] = [];
+      scanText(sourcePath, source, reasons);
+      return reasons;
+    };
+    const invocation = fixtureSource("execFileSync('n", "pm', ['install']);");
+    expect(inspect('const fixture = ' + JSON.stringify(invocation) + ';')).not.toContain(reason);
+    expect(inspect('const fixture = ' + JSON.stringify(invocation) + ';\n' + invocation)).toContain(reason);
+    expect(inspect('const fixture = `' + invocation + '`;')).not.toContain(reason);
+    expect(inspect(fixtureSource("const fixture = `value: ${execFileSync('n", "pm', ['install'])}`;"))).toContain(reason);
+    expect(inspect(fixtureSource("execFileSync('n", "\\u0070m', ['install']);"))).toContain(reason);
+    expect(inspect(fixtureSource("execSync('n", "pm install example');"))).toContain(reason);
+    const indirect = fixtureSource("import { execFile } from 'node:child_process';\n", "const example = \"execFile('n", "pm', [])\";\nexecFile(executable, args);");
+    expect(inspect(indirect)).toContain('unresolved-child-process-execution:' + sourcePath);
+  });
+
+  it('checks shebang commands without treating JavaScript identifiers as shell commands', () => {
+    const identifierReasons: string[] = [];
+    scanText(
+      'scripts/stage-a-gate.mjs',
+      '#!/usr/bin/env node\nconst task = undefined;\n',
+      identifierReasons
+    );
+    expect(identifierReasons).not.toContain(
+      'unsupported-toolchain-execution:scripts/stage-a-gate.mjs'
+    );
+
+    const launchReasons: string[] = [];
+    scanText(
+      'scripts/build.mjs',
+      [
+        '#!/usr/bin/env node',
+        "const { spawnSync } = require('node:child_process');",
+        "spawnSync('cargo', ['build']);"
+      ].join('\n'),
+      launchReasons
+    );
+    expect(launchReasons).toContain(
+      'unsupported-toolchain-execution:scripts/build.mjs'
+    );
+  });
+
   it('keeps unsupported build toolchains incomplete before Stage B can execute them', async () => {
     const packageScript = await repo({
       'package.json': JSON.stringify({
@@ -777,7 +890,10 @@ describe('trusted Stage A Git-object scanner', () => {
     const python = await repo({
       'tools/build.py': [
         'import subprocess',
-        fixtureSource("subprocess.run(['car", "go', 'build', '--locked'], check=True)"),
+        fixtureSource(
+          "subprocess.run(['car",
+          "go', 'build', '--locked'], check=True)"
+        ),
         ''
       ].join('\n')
     });
@@ -785,6 +901,56 @@ describe('trusted Stage A Git-object scanner', () => {
       status: 'incomplete',
       incompleteReasons: ['unsupported-toolchain-execution:tools/build.py']
     });
+
+    const pythonKeywordArgs = await repo({
+      'tools/build.py': [
+        'import subprocess',
+        fixtureSource(
+          "subprocess.run(args=['car",
+          "go', ",
+          "'build', '--locked'], check=True)"
+        ),
+        ''
+      ].join('\n')
+    });
+    expect(
+      scanGitTree(pythonKeywordArgs.root, pythonKeywordArgs.sha)
+    ).toMatchObject({
+      status: 'incomplete',
+      incompleteReasons: ['unsupported-toolchain-execution:tools/build.py']
+    });
+
+    const pythonKeywordArgsAfterOtherKeywords = await repo({
+      'tools/build.py': [
+        'import subprocess',
+        fixtureSource(
+          "subprocess.run(check=True, timeout=3, args=['car",
+          "go', ",
+          "'build', '--locked'])"
+        ),
+        ''
+      ].join('\n')
+    });
+    expect(
+      scanGitTree(
+        pythonKeywordArgsAfterOtherKeywords.root,
+        pythonKeywordArgsAfterOtherKeywords.sha
+      )
+    ).toMatchObject({
+      status: 'incomplete',
+      incompleteReasons: ['unsupported-toolchain-execution:tools/build.py']
+    });
+
+    const pythonBenignKeywordArgs = await repo({
+      'tools/build.py': [
+        'import subprocess',
+        "subprocess.run(args=['echo', 'cargo'])",
+        ''
+      ].join('\n')
+    });
+    expect(
+      scanGitTree(pythonBenignKeywordArgs.root, pythonBenignKeywordArgs.sha).status
+    ).toBe('approved');
 
     const rust = await repo({
       'src/build.rs': [
@@ -2068,6 +2234,455 @@ describe('trusted Stage A Git-object scanner', () => {
     ).toBe('approved');
   });
 
+  it('ignores process-like prose in JavaScript comments during graph tracing', async () => {
+    const nodeWord = ['no', 'de'].join('');
+    const fixture = await repo({
+      'scripts/verify-node.mjs': [
+        '#!/usr/bin/env node',
+        '/**',
+        ' * The ' + nodeWord + ' runtime is checked before installation.',
+        ' * package.json engines.' + nodeWord + ' admits alternatives and rejects unsupported floors.',
+        ' * ** rejects permissive alternatives:',
+        ' */',
+        'export const runtimePolicy = true;',
+        ''
+      ].join('\n')
+    });
+    expect(
+      scanGitTree(fixture.root, fixture.sha, {
+        changedPaths: ['scripts/verify-node.mjs']
+      })
+    ).toMatchObject({
+      status: 'incomplete',
+      incompleteReasons: ['workflow-trust-root-change-review'],
+      executionChainDiagnostic: null
+    });
+  });
+
+  it('ignores archive command strings in JavaScript and still blocks executable archive chains', async () => {
+    const inert = await repo({
+      'src/example.js':
+        "const example = 'tar -xf archive.tar; node init.js'; export const safe = true;"
+    });
+    expect(
+      scanGitTree(inert.root, inert.sha, { changedPaths: ['src/example.js'] })
+    ).toMatchObject({ status: 'approved', incompleteReasons: [] });
+
+    const active = await repo({
+      'src/example.js':
+        "new AdmZip('archive.zip').extractAllTo('out'); child_process.spawn('node', ['out/init.js']);"
+    });
+    const activeResult = scanGitTree(active.root, active.sha, {
+      changedPaths: ['src/example.js']
+    });
+    expect(activeResult.status).toBe('blocked');
+    expect(activeResult.findings).toContain(
+      'src/example.js#archive-execution'
+    );
+  });
+
+  it('maps generated TypeScript launch targets back to source', async () => {
+    const fixture = await repo({
+      'package.json': JSON.stringify({
+        scripts: { start: 'node dist/src/index.js' }
+      }),
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: { rootDir: '.', outDir: 'dist' },
+        include: ['src/**/*.ts']
+      }),
+      'src/index.ts': 'const payload = atob(encoded); eval(payload);'
+    });
+    const result = scanGitTree(fixture.root, fixture.sha, {
+      changedPaths: ['package.json']
+    });
+    expect(result.status).toBe('blocked');
+    expect(result.findings).toContain(
+      'execution-chain:package.json -> src/index.ts'
+    );
+  });
+
+  it('maps relative imports from generated TypeScript output back to source', async () => {
+    const fixture = await repo({
+      'scripts/runner.mjs': "import '../dist/src/index.js';",
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: { rootDir: '.', outDir: 'dist' },
+        include: ['src/**/*.ts']
+      }),
+      'src/index.ts': 'const payload = atob(encoded); eval(payload);'
+    });
+    const result = scanGitTree(fixture.root, fixture.sha, {
+      changedPaths: ['scripts/runner.mjs']
+    });
+    expect(result.status).toBe('blocked');
+    expect(result.findings).toContain(
+      'execution-chain:scripts/runner.mjs -> src/index.ts'
+    );
+  });
+
+  it('resolves NodeNext .js source imports to the corresponding TypeScript module', async () => {
+    const fixture = await repo({
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          module: 'NodeNext',
+          moduleResolution: 'NodeNext',
+          rootDir: '.',
+          outDir: 'dist'
+        },
+        include: ['src/**/*.ts']
+      }),
+      'src/index.ts': "import './utils/error-handler.js';",
+      'src/utils/error-handler.ts':
+        'const payload = atob(encoded); eval(payload);'
+    });
+    const result = scanGitTree(fixture.root, fixture.sha, {
+      changedPaths: ['src/index.ts']
+    });
+    expect(result.status).toBe('blocked');
+    expect(result.findings).toContain(
+      'execution-chain:src/index.ts -> src/utils/error-handler.ts'
+    );
+  });
+
+  it('keeps non-NodeNext .js to TypeScript source imports incomplete', async () => {
+    const fixture = await repo({
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          module: 'CommonJS',
+          moduleResolution: 'Node',
+          rootDir: '.',
+          outDir: 'dist'
+        },
+        include: ['src/**/*.ts']
+      }),
+      'src/index.ts': "import './utils/error-handler.js';",
+      'src/utils/error-handler.ts':
+        'const payload = atob(encoded); eval(payload);'
+    });
+    const result = scanGitTree(fixture.root, fixture.sha, {
+      changedPaths: ['src/index.ts']
+    });
+    expect(result.status).toBe('incomplete');
+    expect(result.incompleteReasons).toContain(
+      'execution-reference-coverage-incomplete'
+    );
+  });
+
+  it('resolves bounded Node package metadata reads and same-line shell launch targets', async () => {
+    const fixture = await repo({
+      'package.json': JSON.stringify({ name: 'toolip', version: '2.2.1' }),
+      'scripts/read-package.sh': [
+        '#!/usr/bin/env bash',
+        'set -Eeuo pipefail',
+        'PACKAGE_NAME="$(node -p "require(\'./package.json\').name")"',
+        'VERSION="$(node -p "require(\'./package.json\').version")"',
+        ''
+      ].join('\n')
+    });
+    const result = scanGitTree(fixture.root, fixture.sha, {
+      changedPaths: ['scripts/read-package.sh']
+    });
+    expect(
+      result.incompleteReasons,
+      JSON.stringify({
+        status: result.status,
+        incompleteReasons: result.incompleteReasons,
+        executionChainDiagnostic: result.executionChainDiagnostic
+      })
+    ).not.toContain('execution-reference-coverage-incomplete');
+  });
+
+  it('does not join a changed Stage A digest pin to neighboring runner interpolation', async () => {
+    const digest = 'a'.repeat(64);
+    const workflow = [
+      'name: Stage A',
+      'on: pull_request',
+      'jobs:',
+      '  trusted:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      '      - name: verify supported Node',
+      '        run: node scripts/verify-node.mjs',
+      '      - name: verify scanner digest',
+      '        env:',
+      `          TOOLIP_STAGE_A_SHA256: ${digest}`,
+      '        run: node scripts/verify-stage-a-scanner.mjs',
+      '      - name: prepare cache',
+      '        env:',
+      '          CACHE_DIR: ${{ runner.temp }}/toolip',
+      '        run: echo ready',
+      ''
+    ].join('\n');
+    const fixture = await repo({
+      '.github/workflows/stage-a.yml': workflow,
+      'scripts/verify-node.mjs': 'console.log(process.version);\n',
+      'scripts/verify-stage-a-scanner.mjs': 'console.log("scanner verified");\n'
+    });
+    const updated = workflow.replace(digest, 'b'.repeat(64));
+    await writeFile(
+      path.join(fixture.root, '.github/workflows/stage-a.yml'),
+      updated
+    );
+    execFileSync('git', [
+      '-C',
+      fixture.root,
+      'add',
+      '.github/workflows/stage-a.yml'
+    ]);
+    execFileSync('git', [
+      '-C',
+      fixture.root,
+      '-c',
+      'user.name=Toolip Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '-qm',
+      'repin trusted scanner'
+    ]);
+    const headSha = execFileSync(
+      'git',
+      ['-C', fixture.root, 'rev-parse', 'HEAD'],
+      { encoding: 'utf8' }
+    ).trim();
+    const result = scanGitTree(fixture.root, headSha, {
+      changedPaths: ['.github/workflows/stage-a.yml'],
+      baseSha: fixture.sha
+    });
+    expect(result.incompleteReasons).toContain(
+      'workflow-trust-root-change-review'
+    );
+    expect(result.incompleteReasons).not.toContain(
+      'execution-reference-coverage-incomplete'
+    );
+  });
+
+  it('traces the fixed package verifier CLI calls and rejects dynamic child targets', async () => {
+    const verifier = [
+      "import { execFileSync } from 'node:child_process';",
+      "import path from 'node:path';",
+      'const root = process.cwd();',
+      "const cliPath = path.join(root, 'dist', 'src', 'index.js');",
+      "execFileSync(process.execPath, [cliPath, '--version'], { cwd: root, encoding: 'utf8' });",
+      "execFileSync(process.execPath, [cliPath, 'self-test'], { cwd: root, encoding: 'utf8', stdio: 'pipe' });",
+      "execFileSync(process.execPath, [cliPath, '--help'], { cwd: root, encoding: 'utf8', stdio: 'pipe' });"
+    ].join('\n');
+    const fixture = await repo({
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          module: 'NodeNext',
+          moduleResolution: 'NodeNext',
+          rootDir: '.',
+          outDir: 'dist'
+        },
+        include: ['src/**/*.ts']
+      }),
+      'scripts/verify-package.mjs': verifier,
+      'src/index.ts': 'const payload = atob(encoded); eval(payload);'
+    });
+    const result = scanGitTree(fixture.root, fixture.sha, {
+      changedPaths: ['scripts/verify-package.mjs']
+    });
+    expect(result.status).toBe('blocked');
+    expect(result.findings).toContain(
+      'execution-chain:scripts/verify-package.mjs -> src/index.ts'
+    );
+
+    const dynamic = await repo({
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          module: 'NodeNext',
+          moduleResolution: 'NodeNext',
+          rootDir: '.',
+          outDir: 'dist'
+        },
+        include: ['src/**/*.ts']
+      }),
+      'scripts/verify-package.mjs': verifier.replace(
+        "[cliPath, '--help']",
+        '[cliPath, process.env.TOOLIP_TARGET]'
+      ),
+      'src/index.ts': 'console.log("safe fixture");'
+    });
+    const dynamicResult = scanGitTree(dynamic.root, dynamic.sha, {
+      changedPaths: ['scripts/verify-package.mjs']
+    });
+    expect(dynamicResult.status).toBe('incomplete');
+    expect(dynamicResult.incompleteReasons).toContain(
+      'unresolved-child-process-execution:scripts/verify-package.mjs'
+    );
+  });
+
+  it('keeps unknown inline Node scripts incomplete and recognizes only the bounded cleanup command', async () => {
+    const workflow = () =>
+      [
+        'name: build',
+        'on: pull_request',
+        'jobs:',
+        '  build:',
+        '    steps:',
+        '      - run: npm run clean',
+        ''
+      ].join('\n');
+    const safe = await repo({
+      '.github/workflows/build.yml': workflow(),
+      'package.json': JSON.stringify({
+        scripts: {
+          clean: [
+            'node -e "',
+            "require('node:fs').rmSync('dist',{recursive:true,force:true})",
+            '"'
+          ].join('')
+        }
+      })
+    });
+    const safeResult = scanGitTree(safe.root, safe.sha, {
+      changedPaths: ['.github/workflows/build.yml']
+    });
+    expect(safeResult.reasonCodes).not.toContain(
+      'execution-reference-coverage-incomplete'
+    );
+
+    const unknown = await repo({
+      '.github/workflows/build.yml': workflow(),
+      'package.json': JSON.stringify({
+        scripts: { clean: 'node -e "process.exit(1)"' }
+      })
+    });
+    const unknownResult = scanGitTree(unknown.root, unknown.sha, {
+      changedPaths: ['.github/workflows/build.yml']
+    });
+    expect(unknownResult.reasonCodes).toContain(
+      'execution-reference-coverage-incomplete'
+    );
+  });
+
+  it('finds computed imports in reached unchanged loaders and ignores inert strings', async () => {
+    const reached = await repo({
+      '.github/workflows/build.yml': [
+        'name: build',
+        'on: pull_request',
+        'jobs:',
+        '  build:',
+        '    steps:',
+        '      - run: node ./loader.js',
+        ''
+      ].join('\n'),
+      'loader.js': "import('./' + target);\n"
+    });
+    expect(
+      scanGitTree(reached.root, reached.sha, {
+        changedPaths: ['.github/workflows/build.yml']
+      })
+    ).toMatchObject({
+      status: 'incomplete',
+      reasonCodes: ['execution-reference-coverage-incomplete']
+    });
+
+    const inert = await repo({
+      'src/example.js': 'export const example = "import(\'./\' + name)";\n'
+    });
+    expect(
+      scanGitTree(inert.root, inert.sha, {
+        changedPaths: ['src/example.js']
+      })
+    ).toMatchObject({ status: 'approved', incompleteReasons: [] });
+
+    const templateExpression = await repo({
+      'src/template-loader.js':
+        'export const load = `' + '${import("./" + name)}' + '`;\n'
+    });
+    expect(
+      scanGitTree(templateExpression.root, templateExpression.sha, {
+        changedPaths: ['src/template-loader.js']
+      })
+    ).toMatchObject({
+      status: 'incomplete',
+      reasonCodes: ['execution-reference-coverage-incomplete']
+    });
+  });
+
+  it('excludes the exact protected runner-temp signature audit from repository path tracing', async () => {
+    const runnerTemp = String.fromCharCode(36) + '{{ runner.temp }}';
+    const command = [
+      'set -euo pipefail',
+      ': > "$RUNNER_TEMP/toolip-empty-global.npmrc"',
+      'npm ci --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig="$RUNNER_TEMP/toolip-empty-global.npmrc"',
+      'if npm audit signatures --ignore-scripts >"$RUNNER_TEMP/toolip-stage-a-signature-audit.log" 2>&1; then',
+      "  echo 'TOOLIP_STAGE_A_SIGNATURE_AUDIT=verified' >> \"$GITHUB_ENV\"",
+      "  echo 'Scripts-disabled install and registry signature audit passed.'",
+      'else',
+      "  echo 'Registry signature/provenance verification failed; Stage B is blocked.'",
+      '  exit 1',
+      'fi'
+    ];
+    const auditWorkflow = (cwd: string) =>
+      [
+        'name: scanner',
+        'on: pull_request_target',
+        'jobs:',
+        '  scan:',
+        '    steps:',
+        '      - name: protected signature audit',
+        '        if: ' +
+          JSON.stringify(
+            "steps.gate.outputs.status == 'approved' && steps.gate.outputs.dependency_audit_required == 'true'"
+          ),
+        '        shell: bash',
+        '        working-directory: ' + cwd,
+        '        env:',
+        '          npm_config_registry: https://registry.npmjs.org/',
+        '          npm_config_userconfig: /dev/null',
+        '          npm_config_globalconfig: ' +
+          runnerTemp +
+          '/toolip-empty-global.npmrc',
+        '          npm_config_cache: ' +
+          runnerTemp +
+          '/toolip-stage-a-npm-cache',
+        '          npm_config_ignore_scripts: "true"',
+        '          CI: "true"',
+        '        run: |',
+        ...command.map((line) => '          ' + line),
+        ''
+      ].join('\n');
+
+    const exactWorkflow = auditWorkflow(
+      runnerTemp + '/toolip-stage-a-dependency-audit'
+    );
+    expect(
+      workflowRunCommands(exactWorkflow, '.github/workflows/stage-a.yml')
+    ).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          cwd: runnerTemp + '/toolip-stage-a-dependency-audit',
+          verifiedProtectedNpmInstall: true
+        })
+      ])
+    );
+    const exact = await repo({
+      '.github/workflows/stage-a.yml': exactWorkflow
+    });
+    const exactResult = scanGitTree(exact.root, exact.sha, {
+      changedPaths: ['.github/workflows/stage-a.yml']
+    });
+    expect(exactResult).toMatchObject({
+      executionChainDiagnostic: null
+    });
+    expect(exactResult.incompleteReasons).not.toContain(
+      'execution-reference-coverage-incomplete'
+    );
+
+    const altered = await repo({
+      '.github/workflows/stage-a.yml': auditWorkflow(
+        runnerTemp + '/unreviewed-directory'
+      )
+    });
+    expect(
+      scanGitTree(altered.root, altered.sha, {
+        changedPaths: ['.github/workflows/stage-a.yml']
+      }).incompleteReasons
+    ).toContain('execution-reference-coverage-incomplete');
+  });
+
   it('accepts only the exact protected scanner environment contract', async () => {
     const protectedScanner = await repo({
       '.github/workflows/stage-a.yml': [
@@ -2309,6 +2924,131 @@ describe('trusted Stage A Git-object scanner', () => {
     expect(scanGitTree(fixture.root, fixture.sha).status).toBe('approved');
   });
 
+  it('keeps actual child-process calls in template expressions and nested modeled arguments visible', () => {
+    const sourcePath = 'scripts/child-fixture.mjs';
+    const reason = 'unresolved-child-process-execution:' + sourcePath;
+    const reasonsFor = (source: string) => {
+      const reasons: string[] = [];
+      scanText(sourcePath, source, reasons);
+      return reasons;
+    };
+    const real = fixtureSource("import { execFile } from 'node:child_process';\n", "execFile(executable, args);");
+    expect(reasonsFor('const example = ' + JSON.stringify(real) + ';')).not.toContain(reason);
+    expect(reasonsFor(real)).toContain(reason);
+    expect(reasonsFor(fixtureSource("import { execFile } from 'node:child_process'; const x = ", "`value ${execFile(executable, args)}`;"))).toContain(reason);
+    expect(reasonsFor(fixtureSource("const { execFile } = require('node:child\\x5fprocess'); ", "execFile(executable, args);"))).toContain(reason);
+    expect(reasonsFor(fixtureSource("import { execFileSync, execFile } from 'node:child_process'; ", "execFileSync('git', ['merge-base', 'HEAD', 'HEAD'], { cwd: execFile(executable, args) });"))).toContain(reason);
+    expect(reasonsFor(fixtureSource("import { execFile } from 'node:child_process'; ", "execFile('git', ['merge-base', 'HEAD', 'HEAD'], {}, () => execFile(executable, args));"))).toContain(reason);
+  });
+
+  it('models only bounded built-in Git invocations and keeps callbacks visible', () => {
+    const safeReasons: string[] = [];
+    scanText(
+      'scripts/check-changed.mjs',
+      [
+        "import { execFileSync } from 'node:child_process';",
+        "execFileSync('git', ['merge-base', base, head], { encoding: 'utf8' });"
+      ].join('\n'),
+      safeReasons
+    );
+    expect(safeReasons).not.toContain(
+      'unresolved-child-process-execution:scripts/check-changed.mjs'
+    );
+
+    for (const [sourcePath, source] of [
+      [
+        'src/core/git/safe-git.ts',
+        "import { execFile } from 'node:child_process'; execFile('git', [...args], { cwd: root }, (error) => void error);"
+      ],
+      [
+        'src/core/git/safe-git.ts',
+        "import { execFileSync } from 'node:child_process'; execFileSync('git', ['-c', 'alias.x=!node -e bad', 'x']);"
+      ],
+      [
+        'src/core/git/safe-git.ts',
+        "import { execFileSync } from 'node:child_process'; execFileSync('git', ['--exec-path=/tmp/attacker', 'custom-command']);"
+      ],
+      [
+        'src/core/git/safe-git.ts',
+        "import { execFileSync } from 'node:child_process'; execFileSync('git', ['log', '--patch']);"
+      ],
+      [
+        'src/core/git/safe-git.ts',
+        "import { execFileSync } from 'node:child_process'; execFileSync('git', ['rev-parse', 'HEAD'], { env: { ...process.env, PATH: '/tmp/attacker' } });"
+      ],
+      [
+        'src/core/git/safe-git.ts',
+        "import { execFile } from 'node:child_process'; execFile('git', ['rev-parse', 'HEAD'], { shell: true }, () => {});"
+      ],
+      [
+        'src/core/git/safe-git.ts',
+        "import { exec } from 'node:child_process'; exec('git status');"
+      ]
+    ] as const) {
+      const reasons: string[] = [];
+      scanText(sourcePath, source, reasons);
+      expect(reasons).toContain(
+        'unresolved-child-process-execution:' + sourcePath
+      );
+    }
+
+    const callbackFindings = scanText(
+      'scripts/build.mjs',
+      [
+        "import { execFile } from 'node:child_process';",
+        "execFile('git', ['merge-base', 'base', 'head'], {}, () => { eval(process.env.PAYLOAD); });"
+      ].join('\n')
+    );
+    expect(callbackFindings).toContain('scripts/build.mjs');
+  });
+  it('ignores module-looking strings when tracing changed JavaScript', async () => {
+    const fixture = await repo({
+      'tests/fixtures/module-reference.test.ts': [
+        'const marker = "🔐";',
+        `const importFixture = "import './init';";`,
+        `const requireFixture = "require('./init.orc')";`,
+        `const dynamicImportFixture = "import('./linked/init.orc')";`,
+        ''
+      ].join('\n')
+    });
+    const result = scanGitTree(fixture.root, fixture.sha, {
+      changedPaths: ['tests/fixtures/module-reference.test.ts']
+    });
+    expect(result.incompleteReasons).not.toContain(
+      'execution-reference-coverage-incomplete'
+    );
+  });
+
+  it('ignores inert command patterns in changed JavaScript but flags real shell commands', async () => {
+    const inert = await repo({
+      'scripts/command-pattern.mjs': [
+        String.raw`const commandPattern = /\b(?:npx|bunx|npm\s+exec)\b/u;`,
+        "const documentation = 'npm exec --package demo';",
+        ''
+      ].join('\n')
+    });
+    const inertResult = scanGitTree(inert.root, inert.sha, {
+      changedPaths: ['scripts/command-pattern.mjs']
+    });
+    expect(inertResult.reasonCodes).not.toContain(
+      'execution-reference-coverage-incomplete'
+    );
+
+    const executable = await repo({
+      'scripts/run-command.sh': [
+        '#!/usr/bin/env bash',
+        'npm exec --package=example -- example',
+        ''
+      ].join('\n')
+    });
+    const executableResult = scanGitTree(executable.root, executable.sha, {
+      changedPaths: ['scripts/run-command.sh']
+    });
+    expect(executableResult.reasonCodes).toContain(
+      'execution-reference-coverage-incomplete'
+    );
+  });
+
   it('does not treat inert child-process strings in scanner tests as execution', () => {
     const source = `const fixture = "spawnSync(command, args, { url: 'https://example.invalid' })";`;
     expect(scanText('tests/core/fixture.test.ts', source, [])).toEqual([]);
@@ -2525,6 +3265,87 @@ describe('trusted Stage A Git-object scanner', () => {
     });
   });
 
+  it('ignores inherited dynamic references when only unrelated lines change', async () => {
+    const inherited = await repo({
+      'src/entry.mjs': [
+        'const loader = await import(target);',
+        "export const label = 'before';",
+        ''
+      ].join('\n')
+    });
+    const git = (args: string[]) =>
+      execFileSync('git', ['-C', inherited.root, ...args], {
+        encoding: 'utf8'
+      }).trim();
+    const baseSha = inherited.sha;
+    await writeFile(
+      path.join(inherited.root, 'src/entry.mjs'),
+      [
+        'const loader = await import(target);',
+        "export const label = 'after';",
+        ''
+      ].join('\n')
+    );
+    git(['add', 'src/entry.mjs']);
+    git([
+      '-c',
+      'user.name=Toolip Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '-qm',
+      'change unrelated config label'
+    ]);
+    const headSha = git(['rev-parse', 'HEAD']);
+    expect(
+      scanGitTree(inherited.root, headSha, {
+        changedPaths: ['src/entry.mjs'],
+        baseSha
+      })
+    ).toMatchObject({
+      status: 'approved',
+      findings: [],
+      incompleteReasons: []
+    });
+
+    const introduced = await repo({
+      'src/entry.mjs': "export const label = 'before';\n"
+    });
+    const introducedGit = (args: string[]) =>
+      execFileSync('git', ['-C', introduced.root, ...args], {
+        encoding: 'utf8'
+      }).trim();
+    const introducedBase = introduced.sha;
+    await writeFile(
+      path.join(introduced.root, 'src/entry.mjs'),
+      [
+        "export const label = 'after';",
+        'const loader = await import(target);',
+        ''
+      ].join('\n')
+    );
+    introducedGit(['add', 'src/entry.mjs']);
+    introducedGit([
+      '-c',
+      'user.name=Toolip Test',
+      '-c',
+      'user.email=test@example.invalid',
+      'commit',
+      '-qm',
+      'introduce dynamic import'
+    ]);
+    const introducedHead = introducedGit(['rev-parse', 'HEAD']);
+    expect(
+      scanGitTree(introduced.root, introducedHead, {
+        changedPaths: ['src/entry.mjs'],
+        baseSha: introducedBase
+      })
+    ).toMatchObject({
+      status: 'incomplete',
+      incompleteReasons: ['execution-reference-coverage-incomplete']
+    });
+  });
+
   it('reports dynamic imports in changed entrypoints as incomplete', async () => {
     const fixture = await repo({ 'eslint.config.js': 'export default [];' });
     const git = (args: string[]) =>
@@ -2612,11 +3433,17 @@ describe('trusted Stage A Git-object scanner', () => {
         "execFileSync('git', ['status', 'cargo build --locked']);\n"
       )
     });
-    expect(
-      scanGitTree(inert.root, inert.sha, {
-        changedPaths: ['src/inspect.ts']
-      }).status
-    ).toBe('approved');
+    const result = scanGitTree(inert.root, inert.sha, {
+      changedPaths: ['src/inspect.ts']
+    });
+    // A nested argument is not a toolchain launch. The unmodeled Git
+    // status invocation itself must still remain incomplete.
+    expect(result.incompleteReasons).not.toContain(
+      'unsupported-toolchain-execution:src/inspect.ts'
+    );
+    expect(result.incompleteReasons).toContain(
+      'unresolved-child-process-execution:src/inspect.ts'
+    );
 
     const direct = await repo({
       'src/build.ts': fixtureSource(
@@ -3109,6 +3936,29 @@ describe('trusted Stage A Git-object scanner', () => {
         'local-action-execution-unverified:.github/workflows/build.yml'
       ]
     });
+  });
+
+  it('keeps separate npm commands on separate shell lines without ignoring unsafe continuations', () => {
+    const locked = fixtureSource(
+      'npm ', 'ci --ignore-scripts --registry=https://registry.npmjs.org/ ',
+      '--userconfig=/dev/null --globalconfig=/dev/null'
+    );
+    const reason = 'unverified-npm-resolution:scripts/release-check.sh';
+    const reasonFor = (commands: string) => {
+      const reasons: string[] = [];
+      scanText('scripts/release-check.sh', '#!/usr/bin/env bash\n' + commands + '\n', reasons);
+      return reasons.includes(reason);
+    };
+    expect(reasonFor(locked + '\n' + fixtureSource('npm ', 'run verify\n', 'npm ', 'pack --ignore-scripts'))).toBe(false);
+    expect(reasonFor(locked + '\r\n' + fixtureSource('npm ', 'run verify'))).toBe(false);
+    for (const script of [
+      locked + '\n' + fixtureSource('npm ', 'install example@latest'),
+      locked + ' \\\n --registry=https://example.invalid/',
+      locked + '\ncd /tmp\n' + fixtureSource('npm ', 'ci --ignore-scripts'),
+      fixtureSource('npm ', 'ci --ignore-scripts "\n--registry=https://example.invalid/"'),
+      fixtureSource('npm ', 'ci --ignore-scripts=false\n', 'npm ', 'run verify'),
+      fixtureSource('npm ', 'ci --ignore-scripts --registry="https://example.invalid/"\n', 'npm ', 'run verify')
+    ]) expect(reasonFor(script)).toBe(true);
   });
 
   it('marks package manager resolution in a nested shell wrapper incomplete', async () => {
@@ -3843,4 +4693,125 @@ describe('trusted Stage A Git-object scanner', () => {
       'artifact-integrity-mismatch:node_modules/example'
     );
   });
+
+  it('resolves literal child-process executables and withholds dynamic ones', () => {
+    const literal = [
+      "import { spawnSync as run } from 'node:child_process';",
+      "run('git', ['--version'], { shell: false });"
+    ].join('\n');
+    const literalReasons: string[] = [];
+    scanText('src/process.ts', literal, literalReasons);
+    expect(literalReasons).not.toContain(
+      'unresolved-child-process-execution:src/process.ts'
+    );
+
+    const dynamic = [
+      "import { spawnSync as run } from 'node:child_process';",
+      "run(process.env.TOOLIP_COMMAND, [], { shell: false });"
+    ].join('\n');
+    const dynamicReasons: string[] = [];
+    scanText('src/process.ts', dynamic, dynamicReasons);
+    expect(dynamicReasons).toContain(
+      'unresolved-child-process-execution:src/process.ts'
+    );
+  });
+
+  it('does not treat an unrelated operation wrapper as a child-process toolchain call', () => {
+    const source = [
+      "const operationRuntime = { exec: async (_command: string) => undefined };",
+      "operationRuntime.exec('npm', ['ci'], '/tmp/project');"
+    ].join('\n');
+    const reasons: string[] = [];
+    scanText('src/upgrade.ts', source, reasons);
+    expect(reasons).not.toContain(
+      'unsupported-toolchain-execution:src/upgrade.ts'
+    );
+  });
+
+  it('accepts only the verified isolated Go graph resolver process profile', async () => {
+    const source = await readFile(
+      new URL('../../src/core/dependencies/go-module-graph.ts', import.meta.url),
+      'utf8'
+    );
+    const reasons: string[] = [];
+    scanText('src/core/dependencies/go-module-graph.ts', source, reasons);
+    expect(reasons).not.toContain(
+      'unresolved-child-process-execution:src/core/dependencies/go-module-graph.ts'
+    );
+    const weakened = source.replace("GOTOOLCHAIN: 'local'", "GOTOOLCHAIN: 'auto'");
+    const weakenedReasons: string[] = [];
+    scanText(
+      'src/core/dependencies/go-module-graph.ts',
+      weakened,
+      weakenedReasons
+    );
+    expect(weakenedReasons).toContain(
+      'unresolved-child-process-execution:src/core/dependencies/go-module-graph.ts'
+    );
+  });
+
+
+  it('requires the source guard to match every trusted child-process profile', async () => {
+    const stageGate = await readFile(
+      new URL('../../scripts/stage-a-gate.mjs', import.meta.url),
+      'utf8'
+    );
+    const stageReasons: string[] = [];
+    scanText('scripts/stage-a-gate.mjs', stageGate, stageReasons);
+    expect(stageReasons).not.toContain(
+      'unresolved-child-process-execution:scripts/stage-a-gate.mjs'
+    );
+    const shellEnabledGate = stageGate.replace(
+      "execFileSync('git', ['--no-replace-objects', ...args], {",
+      "execFileSync('git', ['--no-replace-objects', ...args], { shell: true,"
+    );
+    const shellReasons: string[] = [];
+    scanText('scripts/stage-a-gate.mjs', shellEnabledGate, shellReasons);
+    expect(shellReasons).toContain(
+      'unresolved-child-process-execution:scripts/stage-a-gate.mjs'
+    );
+
+    const safeGit = await readFile(
+      new URL('../../src/core/git/safe-git.ts', import.meta.url),
+      'utf8'
+    );
+    const safeGitReasons: string[] = [];
+    scanText('src/core/git/safe-git.ts', safeGit, safeGitReasons);
+    expect(safeGitReasons).not.toContain(
+      'unresolved-child-process-execution:src/core/git/safe-git.ts'
+    );
+    const uncheckedGit = safeGit.replace(
+      'if (!safeGitArguments(args, options.input))',
+      'if (false)'
+    );
+    const uncheckedReasons: string[] = [];
+    scanText('src/core/git/safe-git.ts', uncheckedGit, uncheckedReasons);
+    expect(uncheckedReasons).toContain(
+      'unresolved-child-process-execution:src/core/git/safe-git.ts'
+    );
+
+    const upgrade = await readFile(
+      new URL('../../src/core/github/upgrade-pr.ts', import.meta.url),
+      'utf8'
+    );
+    const upgradeReasons: string[] = [];
+    scanText('src/core/github/upgrade-pr.ts', upgrade, upgradeReasons);
+    expect(upgradeReasons).not.toContain(
+      'unresolved-child-process-execution:src/core/github/upgrade-pr.ts'
+    );
+    const uncheckedUpgrade = upgrade.replace(
+      'if (!isAllowedUpgradeRuntimeCommand(command, args))',
+      'if (false)'
+    );
+    const uncheckedUpgradeReasons: string[] = [];
+    scanText(
+      'src/core/github/upgrade-pr.ts',
+      uncheckedUpgrade,
+      uncheckedUpgradeReasons
+    );
+    expect(uncheckedUpgradeReasons).toContain(
+      'unresolved-child-process-execution:src/core/github/upgrade-pr.ts'
+    );
+  });
+
 });

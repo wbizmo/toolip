@@ -41,4 +41,39 @@ describe('protected Stage A npm configuration coverage', () => {
     expect(workflow).toContain(before);
     expect(npmCoverageReasons(workflow.replace(before, after))).not.toEqual([]);
   });
+  it('recognizes a private temporary npm global config in the release check', () => {
+    const releaseCheck = readFileSync('scripts/release-check.sh', 'utf8');
+    expect(
+      npmCoverageReasons(releaseCheck, 'scripts/release-check.sh')
+    ).toEqual([]);
+    const duplicateConfig = releaseCheck.replace(
+      '--globalconfig="$EMPTY_GLOBAL_CONFIG"',
+      '--globalconfig=/dev/null'
+    );
+    expect(
+      npmCoverageReasons(duplicateConfig, 'scripts/release-check.sh')
+    ).not.toEqual([]);
+  });
+
+
+  it('trusts the scanner Git fixture harness only at the exact reviewed blob', () => {
+    const sourcePath = 'tests/core/stage-a-gate.test.ts';
+    const source = readFileSync(sourcePath, 'utf8');
+    const reasons: string[] = [];
+    scanText(sourcePath, source, reasons);
+    expect(reasons).not.toContain(
+      'unresolved-child-process-execution:' + sourcePath
+    );
+
+    const tampered = source + [
+      "import { execFileSync } from 'node:child_process';",
+      "execFileSync('echo', ['untrusted']);"
+    ].join('\n');
+    const tamperedReasons: string[] = [];
+    scanText(sourcePath, tampered, tamperedReasons);
+    expect(tamperedReasons).toContain(
+      'unresolved-child-process-execution:' + sourcePath
+    );
+  });
+
 });

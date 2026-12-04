@@ -36,6 +36,8 @@ export function gitEnv(extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
     GIT_CONFIG_GLOBAL: emptyConfigFile(),
     GIT_CONFIG_SYSTEM: emptyConfigFile(),
     GIT_CONFIG_NOSYSTEM: '1',
+    GIT_TERMINAL_PROMPT: '0',
+    GIT_NO_REPLACE_OBJECTS: '1',
     GIT_AUTHOR_NAME: 'Toolip Test',
     GIT_AUTHOR_EMAIL: 'toolip@example.test',
     GIT_COMMITTER_NAME: 'Toolip Test',
@@ -56,7 +58,8 @@ export function tempDir(prefix = 'toolip-git-'): string {
 /** Creates an initialized repository with one commit (main). */
 export function makeRepo(): string {
   const root = tempDir();
-  git(root, 'init', '-q', '-b', 'main');
+  git(root, 'init', '-q', '--template=', '-b', 'main');
+  mkdirSync(path.join(root, '.git', 'hooks'), { recursive: true });
   git(root, 'config', 'commit.gpgsign', 'false');
   git(root, 'config', 'core.autocrlf', 'false');
   write(root, 'README.md', '# fixture\n');
