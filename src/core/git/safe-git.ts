@@ -39,7 +39,7 @@ function safeGitArguments(args: readonly string[]): boolean {
       (argument) =>
         typeof argument !== 'string' ||
         argument.length > 32_768 ||
-        argument.includes('\\0')
+        argument.includes('\0')
     )
   )
     return false;
