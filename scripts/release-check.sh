@@ -8,7 +8,7 @@ TARBALL="${PACKAGE_NAME}-${VERSION}.tgz"
 
 rm -f "${PACKAGE_NAME}"-*.tgz
 
-npm ci --ignore-scripts
+npm ci --ignore-scripts --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig=/dev/null
 npm run verify
 npm pack --ignore-scripts
 
