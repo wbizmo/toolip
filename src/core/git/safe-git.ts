@@ -20,6 +20,40 @@ export type GitResult = {
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_BUFFER = 16 * 1024 * 1024;
+const SAFE_GIT_SUBCOMMANDS = new Set([
+  'check-ignore',
+  'config',
+  'ls-files',
+  'rev-parse',
+  'status'
+]);
+const FORBIDDEN_GIT_OPTIONS =
+  /^(?:-c(?:$|=|[^-])|--(?:config-env|exec-path|upload-pack|receive-pack|ext-diff|textconv|pager|paginate)(?:=|$))/u;
+
+function safeGitArguments(args: readonly string[]): boolean {
+  if (
+    !Array.isArray(args) ||
+    args.length === 0 ||
+    args.length > 512 ||
+    args.some(
+      (argument) =>
+        typeof argument !== 'string' ||
+        argument.length > 32_768 ||
+        argument.includes('\\0')
+    )
+  )
+    return false;
+  const subcommand = args[0] ?? '';
+  if (!SAFE_GIT_SUBCOMMANDS.has(subcommand)) return false;
+  if (args.some((argument) => FORBIDDEN_GIT_OPTIONS.test(argument)))
+    return false;
+  if (
+    subcommand === 'config' &&
+    (!args.includes('--get') && !args.includes('--get-all'))
+  )
+    return false;
+  return true;
+}
 
 /**
  * Runs git with an argument vector (never a shell), bounded time and output.
@@ -35,6 +69,13 @@ export function runGit(
   args: readonly string[],
   options: GitRunOptions
 ): Promise<GitResult> {
+  if (!safeGitArguments(args))
+    return Promise.reject(
+      new ToolipError('The requested Git operation is not allowed.', {
+        code: 'GIT_COMMAND_UNSAFE',
+        exitCode: 1
+      })
+    );
   return new Promise((resolve, reject) => {
     const child = execFile(
       'git',
