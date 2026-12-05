@@ -40,3 +40,7 @@ at each size and a three-iteration incremental sample at 1k; they do not
 establish p50/p95 across repeated runs, full independent file-versus-byte/rule/
 graph sweeps, or cross-platform behavior. Those remain acceptance work for
 #40/#56/#86.
+
+## Batch 17 additional measured dimensions — 2026-12-05
+
+The corrected runner measured a 250,000-source-file full scorecard across cold, warm and one-file incremental passes; a 100,000-source-file concurrent pair; a 100,000-file three-symbol, two-rule profile; a converging 250,000-package npm graph with fanout three; and 100,000-package Cargo feature and workspace fixtures. Each repository scorecard includes three metadata files. Fixture SHA-256 values, actual bytes, seeded findings and scan coverage are retained in the [thirteen raw measurements](benchmarks/toolip-batch17-scale-2026-12-05-linux-node24.jsonl). Cargo workspace coverage is incomplete. These remain synthetic TypeScript and graph fixtures, not a representative polyglot security corpus.
