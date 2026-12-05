@@ -23,7 +23,6 @@ import {
 } from '../src/application/task-scheduler.js';
 import { createScannerContext } from '../src/core/scanner-context.js';
 import { buildSecurityScorecard } from '../src/application/security-scorecard.js';
-import { runGitChecked } from '../src/core/git/safe-git.js';
 import {
   findSecretMatches,
   secretFingerprint
@@ -842,6 +841,62 @@ async function benchmarkAstDirectoryIndex(size: number): Promise<void> {
 }
 
 /** Full bounded doctor pass over a generated repository tree, cold and warm. */
+// Fixture-only mutation. Never route writes through the read-only analyzer Git wrapper.
+async function stageGeneratedFixture(root: string): Promise<void> {
+  const privateHome = await mkdtemp(
+    path.join(os.tmpdir(), 'toolip-fixture-git-')
+  );
+  try {
+    const config = path.join(privateHome, '.gitconfig');
+    await writeFile(config, '', { mode: 0o600 });
+    const environment: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH ?? '',
+      HOME: privateHome,
+      USERPROFILE: privateHome,
+      GIT_CONFIG_GLOBAL: config,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_NO_REPLACE_OBJECTS: '1',
+      ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+      ...(process.env.WINDIR ? { WINDIR: process.env.WINDIR } : {}),
+      ...(process.env.TEMP ? { TEMP: process.env.TEMP } : {}),
+      ...(process.env.TMP ? { TMP: process.env.TMP } : {})
+    };
+    for (const args of [
+      ['init', '--template='],
+      ['add', '-A', '--', '.']
+    ]) {
+      const child = spawnSync(
+        'git',
+        [
+          '--no-pager',
+          '-c',
+          'core.fsmonitor=false',
+          '-c',
+          'protocol.allow=never',
+          ...args
+        ],
+        {
+          cwd: root,
+          env: environment,
+          encoding: 'utf8',
+          timeout: 180_000,
+          maxBuffer: 8 * 1024 * 1024,
+          shell: false,
+          windowsHide: true
+        }
+      );
+      if (child.error) throw child.error;
+      if (child.status !== 0)
+        throw new Error(
+          `Generated fixture Git setup failed (exit ${String(child.status)})`
+        );
+    }
+  } finally {
+    await rm(privateHome, { recursive: true, force: true });
+  }
+}
+
 async function benchmarkRepositoryScan(
   size: number,
   useAnalysisCache = true,
@@ -889,8 +944,7 @@ async function benchmarkRepositoryScan(
     await writeFile(path.join(root, 'package.json'), packageJson);
     await writeFile(path.join(root, 'package-lock.json'), lockfile);
     await writeFile(path.join(root, '.gitignore'), gitignore);
-    await runGitChecked(['init'], { cwd: root });
-    await runGitChecked(['add', '-A'], { cwd: root });
+    await stageGeneratedFixture(root);
     for (const pass of passes) {
       const changedSource = sourceFileContent(0, true);
       if (pass === 'incremental')
@@ -1042,8 +1096,7 @@ async function benchmarkConcurrentRepositoryScans(size: number): Promise<void> {
     await writeFile(path.join(root, 'package.json'), packageJson);
     await writeFile(path.join(root, 'package-lock.json'), lockfile);
     await writeFile(path.join(root, '.gitignore'), gitignore);
-    await runGitChecked(['init'], { cwd: root });
-    await runGitChecked(['add', '-A'], { cwd: root });
+    await stageGeneratedFixture(root);
     const context = await createScannerContext(root, {
       maxFiles: expectedFiles
     });
