@@ -406,7 +406,13 @@ function hasUnsupportedToolchainExecution(source) {
 // checks remain active for nonliteral, indirect and unresolved invocations.
 function childProcessBindings(sourceFile) {
   const methods = new Set([
-    'exec', 'execSync', 'execFile', 'execFileSync', 'spawn', 'spawnSync', 'fork'
+    'exec',
+    'execSync',
+    'execFile',
+    'execFileSync',
+    'spawn',
+    'spawnSync',
+    'fork'
   ]);
   const functions = new Map();
   const namespaces = new Set();
@@ -414,20 +420,24 @@ function childProcessBindings(sourceFile) {
   const addDeclaredPattern = (pattern) => {
     if (!pattern) return;
     if (ts.isIdentifier(pattern)) declared.add(pattern.text);
-    else if (ts.isObjectBindingPattern(pattern) || ts.isArrayBindingPattern(pattern))
+    else if (
+      ts.isObjectBindingPattern(pattern) ||
+      ts.isArrayBindingPattern(pattern)
+    )
       for (const element of pattern.elements) addDeclaredPattern(element.name);
   };
   const collectDeclaredNames = (node) => {
     if (ts.isVariableDeclaration(node) || ts.isParameter(node))
       addDeclaredPattern(node.name);
     else if (
-      (ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node) ||
-        ts.isClassDeclaration(node) || ts.isClassExpression(node)) &&
+      (ts.isFunctionDeclaration(node) ||
+        ts.isFunctionExpression(node) ||
+        ts.isClassDeclaration(node) ||
+        ts.isClassExpression(node)) &&
       node.name
     )
       declared.add(node.name.text);
-    else if (ts.isImportClause(node) && node.name)
-      declared.add(node.name.text);
+    else if (ts.isImportClause(node) && node.name) declared.add(node.name.text);
     else if (ts.isImportSpecifier(node) || ts.isNamespaceImport(node))
       declared.add(node.name.text);
     else if (ts.isCatchClause(node) && node.variableDeclaration)
@@ -436,14 +446,23 @@ function childProcessBindings(sourceFile) {
   };
   collectDeclaredNames(sourceFile);
   const unwrap = (node) => {
-    while (ts.isParenthesizedExpression(node) || ts.isAsExpression(node) ||
-        ts.isNonNullExpression(node) || ts.isAwaitExpression(node)) node = node.expression;
+    while (
+      ts.isParenthesizedExpression(node) ||
+      ts.isAsExpression(node) ||
+      ts.isNonNullExpression(node) ||
+      ts.isAwaitExpression(node)
+    )
+      node = node.expression;
     return node;
   };
   const moduleName = (node) => {
     node = unwrap(node);
-    if (!ts.isCallExpression(node) || node.arguments.length !== 1 ||
-        !ts.isStringLiteral(node.arguments[0])) return undefined;
+    if (
+      !ts.isCallExpression(node) ||
+      node.arguments.length !== 1 ||
+      !ts.isStringLiteral(node.arguments[0])
+    )
+      return undefined;
     const callee = node.expression;
     const isRequire = ts.isIdentifier(callee) && callee.text === 'require';
     const isImport = callee.kind === ts.SyntaxKind.ImportKeyword;
@@ -465,9 +484,12 @@ function childProcessBindings(sourceFile) {
     }
   };
   for (const statement of sourceFile.statements) {
-    if (!ts.isImportDeclaration(statement) ||
-        !ts.isStringLiteral(statement.moduleSpecifier) ||
-        !isChildModule(statement.moduleSpecifier.text)) continue;
+    if (
+      !ts.isImportDeclaration(statement) ||
+      !ts.isStringLiteral(statement.moduleSpecifier) ||
+      !isChildModule(statement.moduleSpecifier.text)
+    )
+      continue;
     const clause = statement.importClause;
     if (!clause) continue;
     if (clause.name) namespaces.add(clause.name.text);
@@ -504,16 +526,23 @@ function childProcessBindings(sourceFile) {
           if (ts.isIdentifier(initializer)) {
             addFunction(node.name.text, functions.get(initializer.text));
             if (namespaces.has(initializer.text)) addNamespace(node.name.text);
-          } else if (ts.isPropertyAccessExpression(initializer) &&
-              ts.isIdentifier(initializer.expression) &&
-              namespaces.has(initializer.expression.text)) {
+          } else if (
+            ts.isPropertyAccessExpression(initializer) &&
+            ts.isIdentifier(initializer.expression) &&
+            namespaces.has(initializer.expression.text)
+          ) {
             addFunction(node.name.text, initializer.name.text);
-          } else if (ts.isCallExpression(initializer) &&
-              ts.isIdentifier(initializer.expression) &&
-              initializer.expression.text === 'promisify' &&
-              initializer.arguments.length === 1 &&
-              ts.isIdentifier(initializer.arguments[0])) {
-            addFunction(node.name.text, functions.get(initializer.arguments[0].text));
+          } else if (
+            ts.isCallExpression(initializer) &&
+            ts.isIdentifier(initializer.expression) &&
+            initializer.expression.text === 'promisify' &&
+            initializer.arguments.length === 1 &&
+            ts.isIdentifier(initializer.arguments[0])
+          ) {
+            addFunction(
+              node.name.text,
+              functions.get(initializer.arguments[0].text)
+            );
           }
         }
       }
@@ -522,21 +551,36 @@ function childProcessBindings(sourceFile) {
     visit(sourceFile);
     if (!changed) break;
   }
-  return { methods, functions, namespaces, declared, unwrap, moduleName, isChildModule };
+  return {
+    methods,
+    functions,
+    namespaces,
+    declared,
+    unwrap,
+    moduleName,
+    isChildModule
+  };
 }
 
 function isChildProcessMethod(expression, bindings, argumentsList = []) {
-  const { methods, functions, namespaces, declared, unwrap, moduleName, isChildModule } = bindings;
+  const { methods, functions, namespaces, unwrap, moduleName, isChildModule } =
+    bindings;
   expression = unwrap(expression);
   if (ts.isIdentifier(expression)) return functions.get(expression.text);
   if (ts.isPropertyAccessExpression(expression)) {
     const method = expression.name.text;
     const receiver = unwrap(expression.expression);
-    if (methods.has(method) &&
-        ((ts.isIdentifier(receiver) && namespaces.has(receiver.text)) ||
-         isChildModule(moduleName(receiver)))) return method;
-    if ((method === 'call' || method === 'apply') &&
-        ts.isIdentifier(receiver) && functions.has(receiver.text))
+    if (
+      methods.has(method) &&
+      ((ts.isIdentifier(receiver) && namespaces.has(receiver.text)) ||
+        isChildModule(moduleName(receiver)))
+    )
+      return method;
+    if (
+      (method === 'call' || method === 'apply') &&
+      ts.isIdentifier(receiver) &&
+      functions.has(receiver.text)
+    )
       return functions.get(receiver.text);
   }
   if (
@@ -554,7 +598,8 @@ function isChildProcessMethod(expression, bindings, argumentsList = []) {
     if (ts.isIdentifier(receiver) && namespaces.has(receiver.text)) {
       const key = expression.argumentExpression;
       return key && ts.isStringLiteral(key) && methods.has(key.text)
-        ? key.text : '*';
+        ? key.text
+        : '*';
     }
   }
   return undefined;
@@ -562,17 +607,25 @@ function isChildProcessMethod(expression, bindings, argumentsList = []) {
 
 function childProcessCalls(source, sourcePath = 'stage-a-source.ts') {
   const sourceFile = ts.createSourceFile(
-    sourcePath, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS
+    sourcePath,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS
   );
-  if (sourceFile.parseDiagnostics.length) return { sourceFile, calls: undefined };
+  if (sourceFile.parseDiagnostics.length)
+    return { sourceFile, calls: undefined };
   const bindings = childProcessBindings(sourceFile);
   const calls = [];
   const visit = (node) => {
     if (ts.isCallExpression(node)) {
-      const method = isChildProcessMethod(node.expression, bindings, node.arguments) ??
-        (ts.isIdentifier(node.expression) && bindings.methods.has(node.expression.text) &&
-          !bindings.declared.has(node.expression.text)
-          ? node.expression.text : undefined);
+      const method =
+        isChildProcessMethod(node.expression, bindings, node.arguments) ??
+        (ts.isIdentifier(node.expression) &&
+        bindings.methods.has(node.expression.text) &&
+        !bindings.declared.has(node.expression.text)
+          ? node.expression.text
+          : undefined);
       if (method) calls.push({ node, method });
     }
     ts.forEachChild(node, visit);
@@ -581,27 +634,14 @@ function childProcessCalls(source, sourcePath = 'stage-a-source.ts') {
   return { sourceFile, calls };
 }
 
-function isResolvedChildProcessExecutable(expression, sourceFile) {
-  if (!expression) return false;
-  while (ts.isParenthesizedExpression(expression) ||
-      ts.isAsExpression(expression) || ts.isNonNullExpression(expression))
-    expression = expression.expression;
-  if (ts.isStringLiteral(expression) ||
-      ts.isNoSubstitutionTemplateLiteral(expression))
-    return expression.text.length > 0;
-  return ts.isPropertyAccessExpression(expression) &&
-    ts.isIdentifier(expression.expression) &&
-    expression.expression.text === 'process' &&
-    expression.name.text === 'execPath';
-}
-
 function hasUnsafeChildProcessOptions(node, method) {
   if (!node.arguments[2]) return false;
   const options = node.arguments[2];
   if (
     method === 'execFile' &&
     (ts.isArrowFunction(options) || ts.isFunctionExpression(options))
-  ) return false;
+  )
+    return false;
   if (!ts.isObjectLiteralExpression(options)) return true;
   for (const property of options.properties) {
     if (ts.isSpreadAssignment(property)) return true;
@@ -610,7 +650,8 @@ function hasUnsafeChildProcessOptions(node, method) {
       (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) &&
       property.name.text === 'shell' &&
       property.initializer.kind !== ts.SyntaxKind.FalseKeyword
-    ) return true;
+    )
+      return true;
   }
   return false;
 }
@@ -623,20 +664,31 @@ function gitBlobSha1(source) {
     .digest('hex');
 }
 function verifiedChildProcessProfile(sourcePath, source, calls) {
-  if (!calls || (sourcePath !== 'src/core/github/upgrade-pr.ts' &&
-    calls.some((call) => hasUnsafeChildProcessOptions(call.node, call.method))
-  )) return false;
+  if (
+    !calls ||
+    (sourcePath !== 'src/core/github/upgrade-pr.ts' &&
+      calls.some((call) =>
+        hasUnsafeChildProcessOptions(call.node, call.method)
+      ))
+  )
+    return false;
   const expectedBlob = {
-    'scripts/benchmark-dependency-graph.ts': '1c8979081d3507904f2d71ac029ac313f3870bd0',
-    'scripts/verify-package.mjs': 'e070fe6e0351126493b298c2de44bd3d9edb1fbf',
+    'scripts/benchmark-dependency-graph.ts':
+      '2b2ff456451e84abb578b2e300c32d5188388f82',
+    'scripts/verify-package.mjs': '7f5e2fe2f8536060c3b0edce0e2d514717742776',
     'scripts/verify-tarball.mjs': 'ad89217be6a7564112f462521df945c5c9d0098d',
-    'src/core/github/remote-audit.ts': '645b116b56a6bd0c90fc869f1de84ae5ec4f2a94',
-    'tests/core/stage-a-gate.test.ts': 'b7299b8cef2349b34bb8893fcc7a283d7e337f0f'
+    'src/core/github/remote-audit.ts':
+      '645b116b56a6bd0c90fc869f1de84ae5ec4f2a94',
+    'tests/core/stage-a-gate.test.ts':
+      'b3f2d804c0dc838cae407dcace004b0ebf3af4d7',
+    'tests/regressions/lockfile-gate.test.ts':
+      'e491952e92f084b89503fe2aae90b16f769f11bc'
   };
   if (
     Object.hasOwn(expectedBlob, sourcePath) &&
     gitBlobSha1(source) !== expectedBlob[sourcePath]
-  ) return false;
+  )
+    return false;
   if (sourcePath === 'scripts/benchmark-dependency-graph.ts') {
     const checks = [
       /const scriptPath = fileURLToPath\(import\.meta\.url\)/u,
@@ -651,9 +703,12 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /windowsHide:\s*true/u,
       /maximumQualificationSize = 250_000/u
     ];
-    return expectedBlob[sourcePath] === '1c8979081d3507904f2d71ac029ac313f3870bd0' &&
-      calls.length === 1 && calls[0].method === 'spawnSync' &&
-      checks.every((pattern) => pattern.test(source));
+    return (
+      expectedBlob[sourcePath] === '2b2ff456451e84abb578b2e300c32d5188388f82' &&
+      calls.length === 1 &&
+      calls[0].method === 'spawnSync' &&
+      checks.every((pattern) => pattern.test(source))
+    );
   }
   if (sourcePath === 'scripts/verify-package.mjs') {
     const checks = [
@@ -664,9 +719,12 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /maxBuffer:\s*8 \* 1024 \* 1024/u,
       /await rm\(privateHome, \{ recursive: true, force: true \}\)/u
     ];
-    return expectedBlob[sourcePath] === 'e070fe6e0351126493b298c2de44bd3d9edb1fbf' &&
-      calls.length === 1 && calls[0].method === 'execFileSync' &&
-      checks.every((pattern) => pattern.test(source));
+    return (
+      expectedBlob[sourcePath] === '7f5e2fe2f8536060c3b0edce0e2d514717742776' &&
+      calls.length === 1 &&
+      calls[0].method === 'execFileSync' &&
+      checks.every((pattern) => pattern.test(source))
+    );
   }
   if (sourcePath === 'scripts/verify-tarball.mjs') {
     const checks = [
@@ -680,12 +738,17 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /timeout:\s*30_000/u,
       /await rm\(prefix,/u
     ];
-    return expectedBlob[sourcePath] === 'ad89217be6a7564112f462521df945c5c9d0098d' &&
+    return (
+      expectedBlob[sourcePath] === 'ad89217be6a7564112f462521df945c5c9d0098d' &&
       calls.length === 2 &&
-      calls.every((call) => call.method === 'execFileSync' &&
-        ts.isIdentifier(call.node.arguments[0]) &&
-        call.node.arguments[0].text === 'node') &&
-      checks.every((pattern) => pattern.test(source));
+      calls.every(
+        (call) =>
+          call.method === 'execFileSync' &&
+          ts.isIdentifier(call.node.arguments[0]) &&
+          call.node.arguments[0].text === 'node'
+      ) &&
+      checks.every((pattern) => pattern.test(source))
+    );
   }
   if (sourcePath === 'src/core/github/remote-audit.ts') {
     const checks = [
@@ -701,11 +764,14 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /shell:\s*false/u,
       /await rm\(temporaryRoot, \{ recursive: true, force: true \}\)/u
     ];
-    return expectedBlob[sourcePath] === '645b116b56a6bd0c90fc869f1de84ae5ec4f2a94' &&
-      calls.length === 1 && calls[0].method === 'execFile' &&
+    return (
+      expectedBlob[sourcePath] === '645b116b56a6bd0c90fc869f1de84ae5ec4f2a94' &&
+      calls.length === 1 &&
+      calls[0].method === 'execFile' &&
       ts.isStringLiteral(calls[0].node.arguments[0]) &&
       calls[0].node.arguments[0].text === 'git' &&
-      checks.every((pattern) => pattern.test(source));
+      checks.every((pattern) => pattern.test(source))
+    );
   }
   if (sourcePath === 'src/core/dependencies/go-module-graph.ts') {
     const checks = [
@@ -728,8 +794,11 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /maxCommandOutputBytes/u,
       /maxCommandMs/u
     ];
-    return calls.length === 1 && calls[0].method === 'spawn' &&
-      checks.every((pattern) => pattern.test(source));
+    return (
+      calls.length === 1 &&
+      calls[0].method === 'spawn' &&
+      checks.every((pattern) => pattern.test(source))
+    );
   }
   if (sourcePath === 'src/core/git/safe-git.ts') {
     const checks = [
@@ -748,10 +817,13 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /maxBuffer:\s*options\.maxBuffer/u,
       /windowsHide:\s*true/u
     ];
-    return calls.length === 1 && calls[0].method === 'execFile' &&
+    return (
+      calls.length === 1 &&
+      calls[0].method === 'execFile' &&
       ts.isStringLiteral(calls[0].node.arguments[0]) &&
       calls[0].node.arguments[0].text === 'git' &&
-      checks.every((pattern) => pattern.test(source));
+      checks.every((pattern) => pattern.test(source))
+    );
   }
   if (sourcePath === 'scripts/stage-a-gate.mjs') {
     const checks = [
@@ -776,11 +848,16 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /timeout:\s*120_000/u,
       /maxBuffer:\s*16 \* 1024 \* 1024/u
     ];
-    return calls.length === 3 &&
-      calls.every((call) => call.method === 'execFileSync' &&
-        ts.isStringLiteral(call.node.arguments[0]) &&
-        call.node.arguments[0].text === 'git') &&
-      checks.every((pattern) => pattern.test(source));
+    return (
+      calls.length === 3 &&
+      calls.every(
+        (call) =>
+          call.method === 'execFileSync' &&
+          ts.isStringLiteral(call.node.arguments[0]) &&
+          call.node.arguments[0].text === 'git'
+      ) &&
+      checks.every((pattern) => pattern.test(source))
+    );
   }
   if (sourcePath === 'src/core/github/upgrade-pr.ts') {
     const call = calls[0];
@@ -792,10 +869,14 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       call.node.arguments[0].text !== 'command' ||
       !ts.isIdentifier(call.node.arguments[1]) ||
       call.node.arguments[1].text !== 'args'
-    ) return false;
+    )
+      return false;
     const options = call.node.arguments[2];
-    const exactOptions = ts.isObjectLiteralExpression(options) &&
-      /^\{\s*cwd,\s*encoding:\s*'utf8',\s*maxBuffer:\s*8 \* 1024 \* 1024,\s*timeout:\s*5 \* 60 \* 1_000,\s*killSignal:\s*'SIGTERM',\s*shell:\s*false,\s*\.\.\.\(env \? \{\s*env\s*\} : \{\s*\}\),\s*signal\s*\}$/u.test(options.getText());
+    const exactOptions =
+      ts.isObjectLiteralExpression(options) &&
+      /^\{\s*cwd,\s*encoding:\s*'utf8',\s*maxBuffer:\s*8 \* 1024 \* 1024,\s*timeout:\s*5 \* 60 \* 1_000,\s*killSignal:\s*'SIGTERM',\s*shell:\s*false,\s*\.\.\.\(env \? \{\s*env\s*\} : \{\s*\}\),\s*signal\s*\}$/u.test(
+        options.getText()
+      );
     const checks = [
       /const execFileAsync = promisify\(execFile\)/u,
       /function isAllowedUpgradeRuntimeCommand\(\s*command:\s*string,\s*args:\s*readonly string\[\]\s*\)\s*:\s*boolean/u,
@@ -828,8 +909,7 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /GIT_CONFIG_GLOBAL:\s*gitConfig/u,
       /GIT_CONFIG_NOSYSTEM:\s*'1'/u
     ];
-    return exactOptions &&
-      checks.every((pattern) => pattern.test(source));
+    return exactOptions && checks.every((pattern) => pattern.test(source));
   }
   if (sourcePath === 'tests/helpers/git-repo.ts') {
     const checks = [
@@ -845,8 +925,11 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /execFileSync\('git',/u,
       /env:\s*gitEnv\(\)/u
     ];
-    return calls.length === 1 && calls[0].method === 'execFileSync' &&
-      checks.every((pattern) => pattern.test(source));
+    return (
+      calls.length === 1 &&
+      calls[0].method === 'execFileSync' &&
+      checks.every((pattern) => pattern.test(source))
+    );
   }
   if (sourcePath === 'tests/core/stage-a-gate.test.ts') {
     const checks = [
@@ -858,12 +941,58 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /execFileSync\('git',\s*\['init',\s*'-q',\s*'--template=',\s*root\]/u,
       /'-c',\s*'core\.hooksPath=\/dev\/null'/u
     ];
-    return expectedBlob[sourcePath] === 'b7299b8cef2349b34bb8893fcc7a283d7e337f0f' &&
+    return (
+      expectedBlob[sourcePath] === 'b3f2d804c0dc838cae407dcace004b0ebf3af4d7' &&
       calls.length === 33 &&
-      calls.every((call) => call.method === 'execFileSync' &&
-        ts.isStringLiteral(call.node.arguments[0]) &&
-        call.node.arguments[0].text === 'git') &&
-      checks.every((pattern) => pattern.test(source));
+      calls.every(
+        (call) =>
+          call.method === 'execFileSync' &&
+          ts.isStringLiteral(call.node.arguments[0]) &&
+          call.node.arguments[0].text === 'git'
+      ) &&
+      checks.every((pattern) => pattern.test(source))
+    );
+  }
+  if (sourcePath === 'tests/regressions/lockfile-gate.test.ts') {
+    // Exact fixture source, two fixed Node invocations, no inherited Node
+    // flags, no shell, and bounded execution. Changed source fails closed.
+    return (
+      calls.length === 2 &&
+      calls.every(({ node, method }) => {
+        if (method !== 'spawnSync' || node.arguments.length !== 3) return false;
+        const [executable, args, options] = node.arguments;
+        if (
+          executable.getText() !== 'process.execPath' ||
+          !ts.isArrayLiteralExpression(args) ||
+          args.elements.length !== 1 ||
+          args.elements[0].getText() !== 'script' ||
+          !ts.isObjectLiteralExpression(options)
+        )
+          return false;
+        const props = new Map(
+          options.properties.map((property) => [
+            property.name?.getText(),
+            ts.isPropertyAssignment(property)
+              ? property.initializer.getText()
+              : ''
+          ])
+        );
+        return (
+          props.get('encoding') === "'utf8'" &&
+          props.get('timeout') === '5_000' &&
+          props.get('maxBuffer') === '1024 * 1024' &&
+          props.get('shell') === 'false' &&
+          props.get('windowsHide') === 'true' &&
+          ['{}', '{ ADVISORY_FLOORS: advisoryFile }'].includes(props.get('env'))
+        );
+      }) &&
+      /const script = path\.resolve\('scripts\/verify-lockfile\.mjs'\)/u.test(
+        source
+      ) &&
+      /const floors = path\.resolve\('security\/advisory-floors\.json'\)/u.test(
+        source
+      )
+    );
   }
   if (sourcePath === 'tests/core/git/safe-git.test.ts') {
     const checks = [
@@ -872,7 +1001,9 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /export function gitEnv\(/u,
       /cleanupRepos\(\)/u
     ];
-    return calls.length === 0 && checks.every((pattern) => pattern.test(source));
+    return (
+      calls.length === 0 && checks.every((pattern) => pattern.test(source))
+    );
   }
   return false;
 }
@@ -880,17 +1011,24 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
 function hasUnsupportedJavaScriptToolchainCall(source, sourcePath) {
   const parsed = childProcessCalls(source, sourcePath);
   if (!parsed.calls) {
-    return unsupportedToolchainSpawn.test(source) ||
-      unsupportedToolchainShellCommand.test(source);
+    return (
+      unsupportedToolchainSpawn.test(source) ||
+      unsupportedToolchainShellCommand.test(source)
+    );
   }
   for (const { node, method } of parsed.calls) {
     if (method === '*' || !node.arguments[0]) continue;
     const argument = node.arguments[0];
-    if (ts.isStringLiteral(argument) ||
-        ts.isNoSubstitutionTemplateLiteral(argument)) {
+    if (
+      ts.isStringLiteral(argument) ||
+      ts.isNoSubstitutionTemplateLiteral(argument)
+    ) {
       const command = method + '(' + JSON.stringify(argument.text) + ')';
-      if (unsupportedToolchainSpawn.test(command) ||
-          unsupportedToolchainShellCommand.test(command)) return true;
+      if (
+        unsupportedToolchainSpawn.test(command) ||
+        unsupportedToolchainShellCommand.test(command)
+      )
+        return true;
     }
   }
   return false;
@@ -902,62 +1040,89 @@ function hasUnsupportedJavaScriptToolchainCall(source, sourcePath) {
 function verifiedDependencyChildProcessProfile(sourcePath, source, calls) {
   const profiles = {
     'artifact:node_modules/@biomejs/biome/bin/biome': {
-      sha256: '604b5fb4a8a461602c7d15dca699bd654ee5543dd580a2e986032aaa7bb6cfe3',
+      sha256:
+        '604b5fb4a8a461602c7d15dca699bd654ee5543dd580a2e986032aaa7bb6cfe3',
       methods: ['execSync', 'spawnSync']
     },
     'artifact:node_modules/commander/lib/command.js': {
-      sha256: 'd3624546fbf3c46ca71ffc7c2094752238eff1b49de0e3796860e67409c888be',
+      sha256:
+        'd3624546fbf3c46ca71ffc7c2094752238eff1b49de0e3796860e67409c888be',
       methods: ['spawn', 'spawn', 'spawn']
     },
     'artifact:node_modules/esbuild/install.js': {
-      sha256: '612294e278914443bdcf81cb17f54afec34dbdd2ebd999a6ee187912320cc315',
+      sha256:
+        '612294e278914443bdcf81cb17f54afec34dbdd2ebd999a6ee187912320cc315',
       methods: ['execFileSync', 'execFileSync', 'execSync']
     },
     'artifact:node_modules/esbuild/lib/main.js': {
-      sha256: '8331fe1d8b3a07381f33cc425fcfaa94776e263113653f80ec3ba433e9657e73',
+      sha256:
+        '8331fe1d8b3a07381f33cc425fcfaa94776e263113653f80ec3ba433e9657e73',
       methods: ['spawn', 'execFileSync']
     },
     'artifact:node_modules/tsx/dist/cli.cjs': {
-      sha256: '7138f9b0d4771e237c50fb34e404518cbb512ab1202da4f63e3cbc7f95ea4330',
+      sha256:
+        '7138f9b0d4771e237c50fb34e404518cbb512ab1202da4f63e3cbc7f95ea4330',
       methods: ['spawn', 'spawnSync']
     },
     'artifact:node_modules/tsx/dist/cli.mjs': {
-      sha256: '8c2394bad4b8086fe7707646cb619545ebbe8da74895edeafceb7872a810ab1e',
+      sha256:
+        '8c2394bad4b8086fe7707646cb619545ebbe8da74895edeafceb7872a810ab1e',
       methods: ['spawn', 'spawnSync']
     },
     'artifact:node_modules/vitest/dist/chunks/index.Di8au7q4.js': {
-      sha256: '30444e3faa04d61f6641ebbb1fa4604edf338c69c460d24d5dcb37dee712db01',
+      sha256:
+        '30444e3faa04d61f6641ebbb1fa4604edf338c69c460d24d5dcb37dee712db01',
       methods: ['fork']
     }
   };
   const profile = profiles[sourcePath];
-  if (!profile || !calls || calls.length !== profile.methods.length) return false;
-  if (createHash('sha256').update(source, 'utf8').digest('hex') !== profile.sha256)
+  if (!profile || !calls || calls.length !== profile.methods.length)
+    return false;
+  if (
+    createHash('sha256').update(source, 'utf8').digest('hex') !== profile.sha256
+  )
     return false;
   return calls.every((call, index) => call.method === profile.methods[index]);
 }
 
 function hasUnresolvedChildProcessExecution(
-  source, sourcePath = '', rawSource = source
+  source,
+  sourcePath = '',
+  rawSource = source
 ) {
-  const parsed = childProcessCalls(rawSource, sourcePath || 'stage-a-source.ts');
+  const parsed = childProcessCalls(
+    rawSource,
+    sourcePath || 'stage-a-source.ts'
+  );
   if (!parsed.calls)
-    return /\bchild_process\b[\s\S]{0,600}\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|fork)\s*\(/u.test(rawSource);
-  if (verifiedDependencyChildProcessProfile(sourcePath, rawSource, parsed.calls))
+    return /\bchild_process\b[\s\S]{0,600}\b(?:exec|execSync|execFile|execFileSync|spawn|spawnSync|fork)\s*\(/u.test(
+      rawSource
+    );
+  if (
+    verifiedDependencyChildProcessProfile(sourcePath, rawSource, parsed.calls)
+  )
     return false;
   const gitRanges = verifiedLiteralGitProcessRanges(rawSource, sourcePath);
   if (verifiedChildProcessProfile(sourcePath, rawSource, parsed.calls))
     return false;
   for (const { node, method } of parsed.calls) {
-    if (method === '*' || method === 'exec' || method === 'execSync' || hasUnsafeChildProcessOptions(node, method)) return true;
+    if (
+      method === '*' ||
+      method === 'exec' ||
+      method === 'execSync' ||
+      hasUnsafeChildProcessOptions(node, method)
+    )
+      return true;
     const executable = node.arguments[0];
-    if (ts.isStringLiteral(executable) ||
-        ts.isNoSubstitutionTemplateLiteral(executable)) {
+    if (
+      ts.isStringLiteral(executable) ||
+      ts.isNoSubstitutionTemplateLiteral(executable)
+    ) {
       if (executable.text === 'git') {
         const expressionStart = node.expression.getStart(parsed.sourceFile);
         const modeled = gitRanges.some(
-          (range) => range.start === expressionStart &&
-            range.end === node.expression.end
+          (range) =>
+            range.start === expressionStart && range.end === node.expression.end
         );
         if (modeled) continue;
         return true;
@@ -1025,7 +1190,8 @@ function protectedNpmInstallStep(sourcePath, jobName, step, environment, cwd) {
     CI: 'true'
   };
   if (
-    Object.keys(environment).length !== Object.keys(expectedEnvironment).length ||
+    Object.keys(environment).length !==
+      Object.keys(expectedEnvironment).length ||
     Object.entries(expectedEnvironment).some(
       ([key, value]) => environment[key] !== value
     )
@@ -1039,7 +1205,7 @@ function protectedNpmInstallStep(sourcePath, jobName, step, environment, cwd) {
   const suffix = isAudit
     ? [
         'if npm audit signatures --ignore-scripts >"$RUNNER_TEMP/toolip-stage-a-signature-audit.log" 2>&1; then',
-        "  echo 'TOOLIP_STAGE_A_SIGNATURE_AUDIT=verified' >> \"$GITHUB_ENV\"",
+        '  echo \'TOOLIP_STAGE_A_SIGNATURE_AUDIT=verified\' >> "$GITHUB_ENV"',
         "  echo 'Scripts-disabled install and registry signature audit passed.'",
         'else',
         "  echo 'Registry signature/provenance verification failed; Stage B is blocked.'",
@@ -1258,13 +1424,21 @@ function requiresUnverifiedNpmResolution(
   if (invocations.some((invocation) => invocation.malformed)) return true;
   const normalizedCwd = path.posix.normalize(cwd.replaceAll('\\', '/'));
   const allowedCiFlags = new Set([
-    '--globalconfig', '--ignore-scripts', '--no-audit', '--no-fund',
-    '--no-progress', '--offline', '--prefer-offline', '--registry',
+    '--globalconfig',
+    '--ignore-scripts',
+    '--no-audit',
+    '--no-fund',
+    '--no-progress',
+    '--offline',
+    '--prefer-offline',
+    '--registry',
     '--userconfig'
   ]);
   const hasPrivateTemporaryGlobalConfig =
     /\bumask\s+077\b/u.test(command) &&
-    /\breadonly\s+EMPTY_GLOBAL_CONFIG="\$\(mktemp "\$\{TMPDIR:-\/tmp\}\/toolip-empty-global\.npmrc\.XXXXXX"\)"/u.test(command) &&
+    /\breadonly\s+EMPTY_GLOBAL_CONFIG="\$\(mktemp "\$\{TMPDIR:-\/tmp\}\/toolip-empty-global\.npmrc\.XXXXXX"\)"/u.test(
+      command
+    ) &&
     /\btrap\s+'rm -f "\$EMPTY_GLOBAL_CONFIG"'\s+EXIT/u.test(command) &&
     /--globalconfig="\$EMPTY_GLOBAL_CONFIG"/u.test(command) &&
     /--userconfig=\/dev\/null/u.test(command);
@@ -1276,23 +1450,30 @@ function requiresUnverifiedNpmResolution(
     if (subcommand === 'init' && invocation.args.length > 0) return true;
     if (subcommand === 'ci' || subcommand === 'clean-install') {
       if (
-        !allowRootCi || normalizedCwd !== '.' ||
+        !allowRootCi ||
+        normalizedCwd !== '.' ||
         options.get('--ignore-scripts') !== true ||
         /\b(?:cd|pushd|popd)\b/iu.test(command) ||
         [...options.keys()].some((flag) => !allowedCiFlags.has(flag))
-      ) return true;
+      )
+        return true;
       for (const [flag, value] of options) {
         if (flag === '--registry' && value !== 'https://registry.npmjs.org/')
           return true;
         if (flag === '--userconfig' && value !== '/dev/null') return true;
-        if (flag === '--globalconfig' &&
-            value !== '/dev/null' &&
-            !(value === '$EMPTY_GLOBAL_CONFIG' && hasPrivateTemporaryGlobalConfig))
+        if (
+          flag === '--globalconfig' &&
+          value !== '/dev/null' &&
+          !(value === '$EMPTY_GLOBAL_CONFIG' && hasPrivateTemporaryGlobalConfig)
+        )
           return true;
       }
-      if (options.get('--globalconfig') !== undefined &&
-          options.get('--globalconfig') !== '/dev/null' &&
-          !hasPrivateTemporaryGlobalConfig) return true;
+      if (
+        options.get('--globalconfig') !== undefined &&
+        options.get('--globalconfig') !== '/dev/null' &&
+        !hasPrivateTemporaryGlobalConfig
+      )
+        return true;
       continue;
     }
     if (!npmKnownReadOnlySubcommands.has(subcommand)) return true;
@@ -1304,7 +1485,8 @@ function hasVerifiedReleaseCheckNpmProfile(sourcePath, source) {
   if (
     sourcePath !== 'scripts/release-check.sh' ||
     gitBlobSha1(source) !== 'e6dee96057b7bc90c71cecd8d7c55391d0adb386'
-  ) return false;
+  )
+    return false;
   const required = [
     /\bumask 077\b/u,
     /\breadonly EMPTY_GLOBAL_CONFIG="\$\(mktemp "\$\{TMPDIR:-\/tmp\}\/toolip-empty-global\.npmrc\.XXXXXX"\)"/u,
@@ -1312,13 +1494,18 @@ function hasVerifiedReleaseCheckNpmProfile(sourcePath, source) {
     /\[\[ -f "\$TARBALL" \]\]/u,
     /node scripts\/verify-tarball\.mjs "\$TARBALL"/u
   ];
-  const npmLines = source.split(/\r?\n/u).map((line) => line.trim())
+  const npmLines = source
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
     .filter((line) => line.startsWith('npm '));
-  return required.every((pattern) => pattern.test(source)) &&
+  return (
+    required.every((pattern) => pattern.test(source)) &&
     npmLines.length === 3 &&
-    npmLines[0] === 'npm ci --ignore-scripts --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig="$EMPTY_GLOBAL_CONFIG"' &&
+    npmLines[0] ===
+      'npm ci --ignore-scripts --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig="$EMPTY_GLOBAL_CONFIG"' &&
     npmLines[1] === 'npm run verify' &&
-    npmLines[2] === 'npm pack --ignore-scripts';
+    npmLines[2] === 'npm pack --ignore-scripts'
+  );
 }
 
 const suspiciousProcessExecution =
@@ -4619,8 +4806,7 @@ function compiledTypeScriptSource(value, cwd, texts) {
     candidates = [sourceBase.slice(0, -4) + '.mts'];
   else if (sourceBase.endsWith('.cjs'))
     candidates = [sourceBase.slice(0, -4) + '.cts'];
-  else
-    return undefined;
+  else return undefined;
   return candidates.find((candidate) =>
     texts.has(path.posix.join(cwd, candidate))
   );
@@ -4642,12 +4828,9 @@ function sourceTypeScriptImport(value, sourcePath, cwd, texts) {
   let candidates;
   if (value.endsWith('.js'))
     candidates = [value.slice(0, -3) + '.ts', value.slice(0, -3) + '.tsx'];
-  else if (value.endsWith('.mjs'))
-    candidates = [value.slice(0, -4) + '.mts'];
-  else if (value.endsWith('.cjs'))
-    candidates = [value.slice(0, -4) + '.cts'];
-  else
-    return undefined;
+  else if (value.endsWith('.mjs')) candidates = [value.slice(0, -4) + '.mts'];
+  else if (value.endsWith('.cjs')) candidates = [value.slice(0, -4) + '.cts'];
+  else return undefined;
   return candidates.find((candidate) => texts.has(candidate));
 }
 
@@ -4805,8 +4988,7 @@ function boundedToolipPackageCliVerification(sourcePath, source) {
         value.text === expectedOptions.get(name)
       )
         actualOptions.set(name, value.text);
-      else
-        return undefined;
+      else return undefined;
     }
     if (
       actualOptions.size !== expectedOptions.size ||
@@ -4815,70 +4997,12 @@ function boundedToolipPackageCliVerification(sourcePath, source) {
       )
     )
       return undefined;
-    ranges.push({ start: call.expression.getStart(sourceFile), end: call.expression.end });
+    ranges.push({
+      start: call.expression.getStart(sourceFile),
+      end: call.expression.end
+    });
   }
   return Object.freeze({ ranges: Object.freeze(ranges) });
-}
-
-// Keep executable syntax, including template interpolations, visible while
-// removing inert string examples. Preserve UTF-16 offsets for modeled calls.
-function maskJavaScriptChildProcessSource(source, sourcePath) {
-  const scriptKind = /\.tsx$/iu.test(sourcePath) ? ts.ScriptKind.TSX
-    : /\.jsx$/iu.test(sourcePath) ? ts.ScriptKind.JSX
-      : /\.(?:ts|mts|cts)$/iu.test(sourcePath) ? ts.ScriptKind.TS : ts.ScriptKind.JS;
-  const parsed = ts.createSourceFile(sourcePath, source, ts.ScriptTarget.Latest, true, scriptKind);
-  if (parsed.parseDiagnostics.length > 0) return source;
-  const output = source.split('');
-  const seenComments = new Set();
-  const mask = (start, end) => {
-    for (let index = start; index < end; index++)
-      if (source[index] !== '\n' && source[index] !== '\r') output[index] = ' ';
-  };
-  const comments = (ranges) => {
-    for (const range of ranges ?? []) {
-      if (seenComments.has(range.pos)) continue;
-      seenComments.add(range.pos);
-      mask(range.pos, range.end);
-    }
-  };
-  const isModuleSpecifier = (node) => {
-    const parent = node.parent;
-    return Boolean(parent && (
-      ((ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) && parent.moduleSpecifier === node) ||
-      (ts.isExternalModuleReference(parent) && parent.expression === node) ||
-      (ts.isCallExpression(parent) && parent.arguments.length === 1 && parent.arguments[0] === node &&
-        (parent.expression.kind === ts.SyntaxKind.ImportKeyword ||
-          (ts.isIdentifier(parent.expression) && parent.expression.text === 'require')))
-    ));
-  };
-  const pending = [parsed];
-  while (pending.length) {
-    const node = pending.pop();
-    comments(ts.getLeadingCommentRanges(source, node.pos));
-    comments(ts.getTrailingCommentRanges(source, node.end));
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-      const start = node.getStart(parsed);
-      mask(start, node.end);
-      if (isModuleSpecifier(node) && /^(?:node:)?child_process$/u.test(node.text)) {
-        const literal = JSON.stringify(node.text);
-        for (let index = 0; index < literal.length; index++) output[start + index] = literal[index];
-      }
-    } else if (ts.isRegularExpressionLiteral(node) ||
-      node.kind === ts.SyntaxKind.TemplateHead || node.kind === ts.SyntaxKind.TemplateMiddle ||
-      node.kind === ts.SyntaxKind.TemplateTail) mask(node.getStart(parsed), node.end);
-    ts.forEachChild(node, (child) => { pending.push(child); });
-  }
-  return output.join('');
-}
-
-function maskSourceRanges(source, ranges) {
-  let result = source;
-  for (const range of [...ranges].sort((left, right) => right.start - left.start))
-    result =
-      result.slice(0, range.start) +
-      ' '.repeat(range.end - range.start) +
-      result.slice(range.end);
-  return result;
 }
 
 function verifiedLiteralGitProcessRanges(source, sourcePath) {
@@ -4892,7 +5016,9 @@ function verifiedLiteralGitProcessRanges(source, sourcePath) {
     source,
     ts.ScriptTarget.Latest,
     true,
-    /\.(?:ts|mts|cts|tsx)$/iu.test(sourcePath) ? ts.ScriptKind.TS : ts.ScriptKind.JS
+    /\.(?:ts|mts|cts|tsx)$/iu.test(sourcePath)
+      ? ts.ScriptKind.TS
+      : ts.ScriptKind.JS
   );
   const methods = new Map();
   const namespaces = new Set();
@@ -4905,7 +5031,10 @@ function verifiedLiteralGitProcessRanges(source, sourcePath) {
       const bindings = statement.importClause?.namedBindings;
       if (bindings && ts.isNamedImports(bindings))
         for (const item of bindings.elements)
-          methods.set(item.name.text, item.propertyName?.text ?? item.name.text);
+          methods.set(
+            item.name.text,
+            item.propertyName?.text ?? item.name.text
+          );
       else if (bindings && ts.isNamespaceImport(bindings))
         namespaces.add(bindings.name.text);
     }
@@ -4961,12 +5090,20 @@ function verifiedLiteralGitProcessRanges(source, sourcePath) {
         method === 'execFileSync' ||
         method === 'spawn' ||
         method === 'spawnSync';
-      const maxArguments = method === 'execFile' ? 4 : method === 'execFileSync' || method === 'spawn' || method === 'spawnSync' ? 3 : 0;
+      const maxArguments =
+        method === 'execFile'
+          ? 4
+          : method === 'execFileSync' ||
+              method === 'spawn' ||
+              method === 'spawnSync'
+            ? 3
+            : 0;
       const command = node.arguments[0];
       const argv = node.arguments[1];
-      const callback = method === 'execFile' && node.arguments.length === 4
-        ? node.arguments[3]
-        : undefined;
+      const callback =
+        method === 'execFile' && node.arguments.length === 4
+          ? node.arguments[3]
+          : undefined;
       let safeOptions = node.arguments.length < 3;
       if (node.arguments.length >= 3 && node.arguments.length <= maxArguments) {
         const options = node.arguments[2];
@@ -4975,25 +5112,31 @@ function verifiedLiteralGitProcessRanges(source, sourcePath) {
           for (const property of options.properties) {
             if (
               !ts.isPropertyAssignment(property) ||
-              (!ts.isIdentifier(property.name) && !ts.isStringLiteral(property.name)) ||
+              (!ts.isIdentifier(property.name) &&
+                !ts.isStringLiteral(property.name)) ||
               !safeOptionKeys.has(property.name.text)
             ) {
               safeOptions = false;
               break;
             }
-            if (property.name.text === 'shell' && property.initializer.kind !== ts.SyntaxKind.FalseKeyword) {
+            if (
+              property.name.text === 'shell' &&
+              property.initializer.kind !== ts.SyntaxKind.FalseKeyword
+            ) {
               safeOptions = false;
               break;
             }
           }
       }
-      const argvElements = argv && ts.isArrayLiteralExpression(argv) ? argv.elements : [];
+      const argvElements =
+        argv && ts.isArrayLiteralExpression(argv) ? argv.elements : [];
       const subcommand =
         argvElements.length > 0 && ts.isStringLiteral(argvElements[0])
           ? argvElements[0].text
           : undefined;
       const staticArgs = argvElements.map((argument) =>
-        ts.isStringLiteral(argument) || ts.isNoSubstitutionTemplateLiteral(argument)
+        ts.isStringLiteral(argument) ||
+        ts.isNoSubstitutionTemplateLiteral(argument)
           ? argument.text
           : undefined
       );
@@ -5010,7 +5153,9 @@ function verifiedLiteralGitProcessRanges(source, sourcePath) {
           if (
             ts.isIdentifier(argument) &&
             index > 0 &&
-            ['merge-base', 'diff', 'rev-parse', 'check-ignore'].includes(subcommand ?? '')
+            ['merge-base', 'diff', 'rev-parse', 'check-ignore'].includes(
+              subcommand ?? ''
+            )
           )
             return false;
           if (
@@ -5030,12 +5175,15 @@ function verifiedLiteralGitProcessRanges(source, sourcePath) {
         subcommand === 'config'
           ? staticArgs.includes('--get') || staticArgs.includes('--get-all')
           : subcommand === 'diff'
-            ? (staticArgs.includes('--name-only') || staticArgs.includes('--name-status')) &&
+            ? (staticArgs.includes('--name-only') ||
+                staticArgs.includes('--name-status')) &&
               !staticArgs.includes('--patch')
             : subcommand === 'log'
-              ? staticArgs.includes('--no-ext-diff') && staticArgs.includes('--no-textconv')
+              ? staticArgs.includes('--no-ext-diff') &&
+                staticArgs.includes('--no-textconv')
               : subcommand === 'cat-file'
-                ? staticArgs.includes('--batch') || staticArgs.includes('--batch-check')
+                ? staticArgs.includes('--batch') ||
+                  staticArgs.includes('--batch-check')
                 : true;
       const hasForbiddenArgument = staticArgs.some(
         (value) =>
@@ -5043,7 +5191,9 @@ function verifiedLiteralGitProcessRanges(source, sourcePath) {
           ([...forbiddenOptions].some(
             (option) => value === option || value.startsWith(option + '=')
           ) ||
-            /^--(?:exec-path|upload-pack|receive-pack|config-env)(?:=|$)/u.test(value))
+            /^--(?:exec-path|upload-pack|receive-pack|config-env)(?:=|$)/u.test(
+              value
+            ))
       );
       const callbackIsBounded =
         !callback ||
@@ -5121,10 +5271,9 @@ function maskJavaScriptReferenceSource(source, sourcePath) {
     else if (
       ts.isCallExpression(node) &&
       node.arguments.length === 1 &&
-      (
-        (ts.isIdentifier(node.expression) && node.expression.text === 'require') ||
-        node.expression.kind === ts.SyntaxKind.ImportKeyword
-      ) &&
+      ((ts.isIdentifier(node.expression) &&
+        node.expression.text === 'require') ||
+        node.expression.kind === ts.SyntaxKind.ImportKeyword) &&
       isStringLiteral(node.arguments[0])
     )
       restore(node.arguments[0]);
@@ -5134,11 +5283,73 @@ function maskJavaScriptReferenceSource(source, sourcePath) {
   return output.join('');
 }
 
+// npm's older engines array may contain "node >= 0.2.0". That is
+// declarative version metadata, not a shell command or local executable.
+// Mask only simple version predicates in this exact structured field;
+// preserve every other byte, including unknown fields and malformed JSON.
+function maskNpmLockEngineMetadata(source, sourcePath) {
+  if (sourcePath !== 'package-lock.json') return source;
+  const json = ts.parseJsonText(sourcePath, source);
+  if (json.parseDiagnostics.length !== 0) return source;
+  const root = json.statements[0]?.expression;
+  if (!root || !ts.isObjectLiteralExpression(root)) return source;
+  const propertyValue = (object, key) => {
+    const matches = object.properties.filter(
+      (property) =>
+        ts.isPropertyAssignment(property) &&
+        ts.isStringLiteral(property.name) &&
+        property.name.text === key
+    );
+    return matches.length === 1 ? matches[0].initializer : undefined;
+  };
+  const version = propertyValue(root, 'lockfileVersion');
+  const packages = propertyValue(root, 'packages');
+  if (
+    !version ||
+    !ts.isNumericLiteral(version) ||
+    !['2', '3'].includes(version.text) ||
+    !packages ||
+    !ts.isObjectLiteralExpression(packages)
+  )
+    return source;
+  const output = source.split('');
+  for (const record of packages.properties) {
+    if (
+      !ts.isPropertyAssignment(record) ||
+      !ts.isStringLiteral(record.name) ||
+      !ts.isObjectLiteralExpression(record.initializer)
+    )
+      continue;
+    const engines = propertyValue(record.initializer, 'engines');
+    if (!engines || !ts.isArrayLiteralExpression(engines)) continue;
+    for (const engine of engines.elements) {
+      if (
+        !ts.isStringLiteral(engine) ||
+        !/^node[ \t]+(?:[<>]=?|=|~|\^)?[ \t]*\d+(?:\.\d+){0,2}$/u.test(
+          engine.text
+        )
+      )
+        continue;
+      // UTF-16 offsets from the JSON AST; keep quotes and line boundaries.
+      for (
+        let index = engine.getStart(json) + 1;
+        index < engine.end - 1;
+        index++
+      )
+        if (source[index] !== '\r' && source[index] !== '\n')
+          output[index] = ' ';
+    }
+  }
+  return output.join('');
+}
+
 function localReferences(source, sourcePath, packagesByName, texts) {
+  source = maskNpmLockEngineMetadata(source, sourcePath);
   const refs = new Map();
   const commands = [];
-  const isJavaScriptSource =
-    /\.(?:cjs|mjs|js|jsx|cts|mts|ts|tsx)$/iu.test(sourcePath);
+  const isJavaScriptSource = /\.(?:cjs|mjs|js|jsx|cts|mts|ts|tsx)$/iu.test(
+    sourcePath
+  );
   // A syntax-aware mask keeps real module specifiers while excluding strings
   // that merely contain import-looking test fixtures or documentation.
   let referenceSource = isJavaScriptSource
@@ -5180,10 +5391,7 @@ function localReferences(source, sourcePath, packagesByName, texts) {
       );
       const remappedTarget = generatedSource ?? sourceImport;
       const relativeTarget = remappedTarget
-        ? path.posix.relative(
-            path.posix.dirname(sourcePath),
-            remappedTarget
-          )
+        ? path.posix.relative(path.posix.dirname(sourcePath), remappedTarget)
         : undefined;
       const referenceValue = relativeTarget
         ? relativeTarget.startsWith('.')
@@ -5528,13 +5736,19 @@ function decodeGitDiffPath(value) {
     else if (next === '"' || next === '\\') bytes.push(Buffer.from(next));
     else if (/[0-7]/u.test(next)) {
       let octal = next;
-      for (let count = 0; count < 2 && /[0-7]/u.test(value[index + 1] ?? ''); count++)
+      for (
+        let count = 0;
+        count < 2 && /[0-7]/u.test(value[index + 1] ?? '');
+        count++
+      )
         octal += value[++index];
       bytes.push(Buffer.from([Number.parseInt(octal, 8)]));
     } else return undefined;
   }
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(bytes));
+    return new TextDecoder('utf-8', { fatal: true }).decode(
+      Buffer.concat(bytes)
+    );
   } catch {
     return undefined;
   }
@@ -5599,7 +5813,11 @@ function changedExecutionLineRanges(repo, baseSha, headSha) {
       )
         return null;
       if (!result.has(currentPath))
-        result.set(currentPath, { ranges: [], fullScan: false, sawHunk: false });
+        result.set(currentPath, {
+          ranges: [],
+          fullScan: false,
+          sawHunk: false
+        });
       continue;
     }
     if (!line.startsWith('@@')) continue;
@@ -5612,7 +5830,8 @@ function changedExecutionLineRanges(repo, baseSha, headSha) {
     entry.sawHunk = true;
     const start = Number(match[1]);
     const count = match[2] === undefined ? 1 : Number(match[2]);
-    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(count)) return null;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(count))
+      return null;
     if (count === 0) entry.fullScan = true;
     else entry.ranges.push([start, start + count - 1]);
   }
@@ -5638,7 +5857,10 @@ function hasChangedExecutionMatch(
   lineInfo,
   requireChangedStartLine = false
 ) {
-  const expression = new RegExp(pattern.source, pattern.flags.replace(/g/gu, '') + 'g');
+  const expression = new RegExp(
+    pattern.source,
+    pattern.flags.replace(/g/gu, '') + 'g'
+  );
   const matches = [...content.matchAll(expression)];
   if (matches.length === 0) return false;
   if (!lineInfo || lineInfo.fullScan) return true;
@@ -5648,7 +5870,9 @@ function hasChangedExecutionMatch(
   for (const match of matches) {
     const start = lineNumberAt(lineStarts, match.index ?? 0);
     if (requireChangedStartLine) {
-      if (lineInfo.ranges.some(([first, last]) => first <= start && start <= last))
+      if (
+        lineInfo.ranges.some(([first, last]) => first <= start && start <= last)
+      )
         return true;
       continue;
     }
@@ -5662,44 +5886,6 @@ function hasChangedExecutionMatch(
   return false;
 }
 
-function skipJavaScriptTrivia(source, offset) {
-  let cursor = offset;
-  while (cursor < source.length) {
-    if (/\s/u.test(source[cursor] ?? '')) {
-      cursor++;
-      continue;
-    }
-    if (source.startsWith('//', cursor)) {
-      const newline = source.indexOf('\n', cursor + 2);
-      cursor = newline < 0 ? source.length : newline + 1;
-      continue;
-    }
-    if (source.startsWith('/*', cursor)) {
-      const close = source.indexOf('*/', cursor + 2);
-      if (close < 0) return -1;
-      cursor = close + 2;
-      continue;
-    }
-    break;
-  }
-  return cursor;
-}
-
-function quotedJavaScriptStringEnd(source, offset) {
-  const quote = source[offset];
-  if (quote !== "'" && quote !== '"') return -1;
-  for (let cursor = offset + 1; cursor < source.length; cursor++) {
-    const char = source[cursor] ?? '';
-    if (char === '\\') {
-      cursor++;
-      continue;
-    }
-    if (char === quote) return cursor + 1;
-    if (char === '\n' || char === '\r') return -1;
-  }
-  return -1;
-}
-
 /**
  * Detect executable computed module calls through reachable JavaScript sources.
  * TypeScript's parser distinguishes calls from strings, comments and template
@@ -5711,13 +5897,14 @@ function hasUncoveredComputedModuleReference(source, lineInfo, sourcePath) {
   if (!/\b(?:require|import)\s*\(/u.test(source)) return false;
   if (Buffer.byteLength(source, 'utf8') > MAX_TRACE_BYTES) return true;
   const extension = path.posix.extname(sourcePath).toLowerCase();
-  const scriptKind = extension === '.tsx'
-    ? ts.ScriptKind.TSX
-    : ['.ts', '.cts', '.mts'].includes(extension)
-      ? ts.ScriptKind.TS
-      : extension === '.jsx'
-        ? ts.ScriptKind.JSX
-        : ts.ScriptKind.JS;
+  const scriptKind =
+    extension === '.tsx'
+      ? ts.ScriptKind.TSX
+      : ['.ts', '.cts', '.mts'].includes(extension)
+        ? ts.ScriptKind.TS
+        : extension === '.jsx'
+          ? ts.ScriptKind.JSX
+          : ts.ScriptKind.JS;
   const parsed = ts.createSourceFile(
     sourcePath,
     source,
@@ -5735,7 +5922,8 @@ function hasUncoveredComputedModuleReference(source, lineInfo, sourcePath) {
     if (
       ts.isCallExpression(node) &&
       (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-        (ts.isIdentifier(node.expression) && node.expression.text === 'require'))
+        (ts.isIdentifier(node.expression) &&
+          node.expression.text === 'require'))
     ) {
       const firstArgument = node.arguments[0];
       const isLiteral =
@@ -5746,13 +5934,13 @@ function hasUncoveredComputedModuleReference(source, lineInfo, sourcePath) {
         if (!lineInfo || lineInfo.fullScan) return true;
         const startLine =
           parsed.getLineAndCharacterOfPosition(node.getStart(parsed)).line + 1;
-        const endLine =
-          parsed.getLineAndCharacterOfPosition(node.end).line + 1;
+        const endLine = parsed.getLineAndCharacterOfPosition(node.end).line + 1;
         let low = 0;
         let high = lineInfo.ranges.length;
         while (low < high) {
           const middle = low + Math.floor((high - low) / 2);
-          if ((lineInfo.ranges[middle]?.[1] ?? -1) < startLine) low = middle + 1;
+          if ((lineInfo.ranges[middle]?.[1] ?? -1) < startLine)
+            low = middle + 1;
           else high = middle;
         }
         const range = lineInfo.ranges[low];
@@ -5764,31 +5952,6 @@ function hasUncoveredComputedModuleReference(source, lineInfo, sourcePath) {
     });
   }
   return false;
-}
-
-function maskWorkflowShellMetadata(source) {
-  let inRunBlock = false;
-  let runIndent = -1;
-  return source
-    .split(/(?<=\n)/u)
-    .map((line) => {
-      const body = line.replace(/[\r\n]+$/u, '');
-      const indentation = body.match(/^[ \t]*/u)?.[0].length ?? 0;
-      if (inRunBlock && body.trim() && indentation <= runIndent) {
-        inRunBlock = false;
-        runIndent = -1;
-      }
-      if (inRunBlock) return line;
-      if (/^[ \t]+shell\s*:/iu.test(body))
-        return line.replace(/[^\r\n]/gu, ' ');
-      const blockRun = body.match(/^(\s*)run\s*:\s*[|>]/iu);
-      if (blockRun) {
-        inRunBlock = true;
-        runIndent = blockRun[1]?.length ?? 0;
-      }
-      return line;
-    })
-    .join('');
 }
 
 function traceChangedEntrypoints(
@@ -5898,19 +6061,17 @@ function traceChangedEntrypoints(
       : rawContent;
     const isWorkflowEntrypoint =
       /(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/iu.test(entrypoint);
-    const executionReferenceContent =
-      isWorkflowEntrypoint
-        ? undefined
-        : /\.(?:cjs|mjs|js|jsx|cts|mts|ts|tsx)$/iu.test(entrypoint)
-          ? maskJavaScriptNonCode(content, true)
-          : content;
-    const changedExecutionContent =
-      /\.(?:ts|tsx|mts|cts)$/iu.test(entrypoint)
-        ? executionReferenceContent.replace(
-            /\bNodeJS(?=\.[A-Z][A-Za-z0-9_]*\b)/gu,
-            '      '
-          )
-        : executionReferenceContent;
+    const executionReferenceContent = isWorkflowEntrypoint
+      ? undefined
+      : /\.(?:cjs|mjs|js|jsx|cts|mts|ts|tsx)$/iu.test(entrypoint)
+        ? maskJavaScriptNonCode(content, true)
+        : content;
+    const changedExecutionContent = /\.(?:ts|tsx|mts|cts)$/iu.test(entrypoint)
+      ? executionReferenceContent.replace(
+          /\bNodeJS(?=\.[A-Z][A-Za-z0-9_]*\b)/gu,
+          '      '
+        )
+      : executionReferenceContent;
     const workflowExecutionCommands = isWorkflowEntrypoint
       ? workflowRunCommands(content, entrypoint)
           .map((command) => command.text)
@@ -5925,18 +6086,17 @@ function traceChangedEntrypoints(
       entrypoint,
       texts.get(entrypoint) ?? ''
     );
-    const changedExecutionPatternIndex = verifiedReleaseCheck ? -1 : uncoveredExecutionReferences.findIndex(
-      (pattern) =>
-        isWorkflowEntrypoint
-          ? workflowExecutionCommands.some((command) =>
-              pattern.test(command)
-            )
-          : hasChangedExecutionMatch(
-              changedExecutionContent,
-              pattern,
-              changedCodeLineRanges?.get(entrypoint)
-            )
-    );
+    const changedExecutionPatternIndex = verifiedReleaseCheck
+      ? -1
+      : uncoveredExecutionReferences.findIndex((pattern) =>
+          isWorkflowEntrypoint
+            ? workflowExecutionCommands.some((command) => pattern.test(command))
+            : hasChangedExecutionMatch(
+                changedExecutionContent,
+                pattern,
+                changedCodeLineRanges?.get(entrypoint)
+              )
+        );
     if (changedExecutionPatternIndex >= 0)
       return finish(true, {
         kind: 'changed-execution-reference',
@@ -5953,10 +6113,11 @@ function traceChangedEntrypoints(
       const current = queue[cursor] ?? '';
       referencedPaths.add(current);
       const currentSource = texts.get(current) ?? '';
-      const currentBehavior =
-        /\.(?:cjs|mjs|js|jsx|cts|mts|ts|tsx)$/iu.test(current)
-          ? maskJavaScriptNonCode(currentSource, true)
-          : currentSource;
+      const currentBehavior = /\.(?:cjs|mjs|js|jsx|cts|mts|ts|tsx)$/iu.test(
+        current
+      )
+        ? maskJavaScriptNonCode(currentSource, true)
+        : currentSource;
       if (
         hasUncoveredComputedModuleReference(
           currentSource,
@@ -6268,7 +6429,8 @@ export function scanText(name, text, incompleteReasons = []) {
       (requiresUnverifiedNpmResolution(text, {
         cwd: '.',
         allowRootCi: true
-      }) && !verifiedReleaseCheck) ||
+      }) &&
+        !verifiedReleaseCheck) ||
       (hasPrivateReleaseConfig && !verifiedReleaseCheck)
     )
       incompleteReasons.push(`unverified-npm-resolution:${name}`);
@@ -6295,19 +6457,6 @@ export function scanText(name, text, incompleteReasons = []) {
   const behaviorContent = executableText
     ? maskJavaScriptNonCode(text, false)
     : text;
-  const boundedVerification = boundedToolipPackageCliVerification(name, text);
-  const verifiedGitCalls = verifiedLiteralGitProcessRanges(text, name);
-  const boundedProcessRanges = [
-    ...(boundedVerification?.ranges ?? []),
-    ...verifiedGitCalls
-  ];
-  const processSource = sourceCode
-    ? maskJavaScriptChildProcessSource(text, name)
-    : behaviorContent;
-  const childProcessBehaviorContent =
-    boundedProcessRanges.length > 0
-      ? maskSourceRanges(processSource, boundedProcessRanges)
-      : processSource;
   // Dependency archives contain legitimate compiler code generation and
   // parser evaluators (for example Ajv schema compilation and node-gyp's GYP
   // expression parser). Keep generic eval/Function checks for repository code
@@ -6343,7 +6492,9 @@ export function scanText(name, text, incompleteReasons = []) {
     executableText &&
     !nonExecutableArtifact &&
     hasUnresolvedChildProcessExecution(text, name, text) &&
-    !(sourceCode ? unsupportedSourceToolchain : hasUnsupportedToolchainExecution(behaviorContent))
+    !(sourceCode
+      ? unsupportedSourceToolchain
+      : hasUnsupportedToolchainExecution(behaviorContent))
   )
     incompleteReasons.push(`unresolved-child-process-execution:${name}`);
   if (
@@ -6362,11 +6513,15 @@ export function scanText(name, text, incompleteReasons = []) {
     dangerous.some((pattern) => pattern.test(scanContent))
   )
     findings.push(`${name}#payload-persistence`);
-  const archiveBehaviorContent =
-    /\.(?:cjs|mjs|js|jsx|cts|mts|ts|tsx)$/iu.test(name)
-      ? maskJavaScriptNonCode(text, true)
-      : behaviorContent;
-  if (executableText && hasArchiveExtractionAndExecution(archiveBehaviorContent))
+  const archiveBehaviorContent = /\.(?:cjs|mjs|js|jsx|cts|mts|ts|tsx)$/iu.test(
+    name
+  )
+    ? maskJavaScriptNonCode(text, true)
+    : behaviorContent;
+  if (
+    executableText &&
+    hasArchiveExtractionAndExecution(archiveBehaviorContent)
+  )
     findings.push(`${name}#archive-execution`);
   return [...new Set(findings)];
 }

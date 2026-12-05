@@ -1344,39 +1344,39 @@ if (workerIndex >= 0) {
       childEnvironment.TOOLIP_BENCHMARK_OUTPUT = benchmarkOutputPath;
     for (const size of sizes) {
       for (const fixture of [
-      'malicious-content',
-      'secret-locations',
-      'source-tree',
-      'ast-directory-index',
-      'repository-scorecard',
-      'repository-scorecard-concurrent',
-      'npm-lock-wide',
-      'npm-lock-converging',
-      'cargo-lock-chain',
-      'cargo-optional-features',
-      'cargo-workspace-edges'
-    ]) {
-      const child = spawnSync(
-        process.execPath,
-        ['--import', 'tsx', scriptPath, '--worker', fixture, String(size)],
-        {
-          cwd: process.cwd(),
-          encoding: 'utf8',
-          env: childEnvironment,
-          timeout: 600_000,
-          maxBuffer: 8 * 1024 * 1024,
-          killSignal: 'SIGTERM',
-          shell: false,
-          windowsHide: true
-        }
-      );
-      if (child.stdout) process.stdout.write(child.stdout);
-      if (child.stderr) process.stderr.write(child.stderr);
-      if (child.error) throw child.error;
-      if (child.status !== 0)
-        throw new Error(
-          `benchmark worker ${fixture} at ${size} exited with ${String(child.status)}`
+        'malicious-content',
+        'secret-locations',
+        'source-tree',
+        'ast-directory-index',
+        'repository-scorecard',
+        'repository-scorecard-concurrent',
+        'npm-lock-wide',
+        'npm-lock-converging',
+        'cargo-lock-chain',
+        'cargo-optional-features',
+        'cargo-workspace-edges'
+      ]) {
+        const child = spawnSync(
+          process.execPath,
+          ['--import', 'tsx', scriptPath, '--worker', fixture, String(size)],
+          {
+            cwd: process.cwd(),
+            encoding: 'utf8',
+            env: childEnvironment,
+            timeout: 600_000,
+            maxBuffer: 8 * 1024 * 1024,
+            killSignal: 'SIGTERM',
+            shell: false,
+            windowsHide: true
+          }
         );
+        if (child.stdout) process.stdout.write(child.stdout);
+        if (child.stderr) process.stderr.write(child.stderr);
+        if (child.error) throw child.error;
+        if (child.status !== 0)
+          throw new Error(
+            `benchmark worker ${fixture} at ${size} exited with ${String(child.status)}`
+          );
       }
     }
   } finally {

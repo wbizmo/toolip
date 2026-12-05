@@ -31,7 +31,9 @@ if (process.platform !== 'win32') {
   }
 }
 
-const privateHome = await mkdtemp(path.join(os.tmpdir(), 'toolip-package-verify-'));
+const privateHome = await mkdtemp(
+  path.join(os.tmpdir(), 'toolip-package-verify-')
+);
 const env = {
   PATH: process.env.PATH ?? '',
   HOME: privateHome,
