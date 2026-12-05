@@ -117,3 +117,7 @@ in `docs/BENCHMARKS.md`. This specific post-change sweep is one observation per
 size, not repeated p50/p95 evidence, a memory bound or release qualification.
 The earlier five-run 50k evidence was left untouched; no further repeat of that
 campaign was made.
+
+## Batch 17 post-merge scale evidence — 2026-12-05
+
+The expanded campaign runs isolated synthetic fixture workers against the corrected benchmark source, with exact source-tree and blob identity recorded. Generated Git fixtures use private configuration, fixed argument vectors, bounded subprocesses and no shell; the analyzer's Git interface remains read-only. Output stays inside the temporary project. Each worker exits independently, with incomplete ecosystem results retained rather than interpreted as clean. The published thirteen rows represent one observation per pass, not repeated p50 or p95. Raw records and hardware details appear in [benchmarks](BENCHMARKS.md). Representative multi-language inputs, repeated trials, cancellation and independent memory profiling remain required.

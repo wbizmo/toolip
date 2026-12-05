@@ -790,3 +790,17 @@ cells passed in
 [run 46755985142](https://github.com/wbizmo/toolip-playground/actions/runs/46755985142).
 Its incomplete byte-profile result remains historical evidence, not
 retroactively relabeled. Later qualification belongs to #110 and #55.
+
+## Batch 17 expanded scale campaign — 2026-12-05
+
+The [Render campaign](https://dashboard.render.com/static/srv-dc90h0l9el5s739h10qg/deploys/dep-dc9n7krrjlhs73fjdco0) completed all six workers and thirteen measurements on synthetic fixtures. Benchmark source blob `bb49c8e74b9f1c67b5a4d140334ee0139dc17431`, isolated candidate tree `5a5c9093ce628bbafae84b692af14f50b745ef2e`; the same benchmark blob is merged through #159. Raw records: [JSONL](benchmarks/toolip-batch17-scale-2026-12-05-linux-node24.jsonl). Original output digest reported by the runner: `95d024ba2f6fca91dd1b649db99953194a0a1e1d9ab7097b9abe3e81c03db788`.
+
+Linux x64, Node 24.22.1, two logical CPUs, Intel Xeon Platinum 8375C. One measurement per pass; sampled peak RSS includes retained allocations during warm and incremental passes.
+
+| Fixture | Cold / warm / incremental wall seconds | Sampled peak RSS MiB | Coverage |
+| --- | --- | --- | --- |
+| 250k-file scorecard | 112.938 / 40.260 / 62.700 | 1692 / 1914 / 2433 | 250003 of 250003 files; 100 of 100 seeded findings each pass |
+| 100k files, three symbols, two rules | 44.986 / 15.459 / 31.541 | 1157 / 1658 / 1692 | 100003 of 100003 files; 200 of 200 seeded findings each pass |
+| Concurrent 100k pair | 23.420 | 1448 | Both scorecards complete |
+
+The converging npm inventory measured 250,000 vertices and 749,996 edges: independent 61.608 seconds (1808 MiB RSS), shared 51.288 seconds (1813 MiB RSS), matching graph digests. Graph-only dependency-tree measurements were 5.628 and 5.525 seconds. Cargo optional-feature worker completed; the 100k Cargo workspace worker retained incomplete coverage with 100,001 packages. Zero provider requests. These results do not establish repeated percentiles, cross-platform speed limits, representative polyglot accuracy, or final release acceptance.

@@ -1557,3 +1557,7 @@ later-batch re-audit, and immutable-candidate comparison and stress
 testing remain final-release obligations under #55 and #110. These
 limitations are not marked as verified, and no numeric universal RSS
 or speed ceiling is inferred. No npm publication is authorized.
+
+## Batch 17 benchmark fixture correction — 2026-12-05
+
+The generated-repository benchmark previously attempted to mutate Git through the deliberately read-only analyzer interface. The correction isolates setup from production analysis, bounds two fixed Git invocations and cleans private configuration. Fixture generation and staging cost includes file count, total bytes, directory/index metadata and the external Git implementation; no universal linear time claim is made for Git indexing. Concurrent scorecards retain separate bounded result caches; the measured 250k incremental sampled RSS reached 2433 MiB. The [expanded observations](BENCHMARKS.md) provide additional measured dimensions, not proof of a peak-space bound, a complete polyglot audit or an approved release budget.
