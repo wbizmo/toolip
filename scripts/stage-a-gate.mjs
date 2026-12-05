@@ -674,7 +674,7 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
     return false;
   const expectedBlob = {
     'scripts/benchmark-dependency-graph.ts':
-      '2b2ff456451e84abb578b2e300c32d5188388f82',
+      'bb49c8e74b9f1c67b5a4d140334ee0139dc17431',
     'scripts/verify-package.mjs': '7f5e2fe2f8536060c3b0edce0e2d514717742776',
     'scripts/verify-tarball.mjs': 'ad89217be6a7564112f462521df945c5c9d0098d',
     'src/core/github/remote-audit.ts':
@@ -704,9 +704,9 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /maximumQualificationSize = 250_000/u
     ];
     return (
-      expectedBlob[sourcePath] === '2b2ff456451e84abb578b2e300c32d5188388f82' &&
-      calls.length === 1 &&
-      calls[0].method === 'spawnSync' &&
+      expectedBlob[sourcePath] === 'bb49c8e74b9f1c67b5a4d140334ee0139dc17431' &&
+      calls.length === 2 &&
+      calls.every((call) => call.method === 'spawnSync') &&
       checks.every((pattern) => pattern.test(source))
     );
   }
