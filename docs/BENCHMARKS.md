@@ -797,10 +797,13 @@ The [Render campaign](https://dashboard.render.com/static/srv-dc90h0l9el5s739h10
 
 Linux x64, Node 24.22.1, two logical CPUs, Intel Xeon Platinum 8375C. One measurement per pass; sampled peak RSS includes retained allocations during warm and incremental passes.
 
-| Fixture | Cold / warm / incremental wall seconds | Sampled peak RSS MiB | Coverage |
-| --- | --- | --- | --- |
-| 250k-file scorecard | 112.938 / 40.260 / 62.700 | 1692 / 1914 / 2433 | 250003 of 250003 files; 100 of 100 seeded findings each pass |
-| 100k files, three symbols, two rules | 44.986 / 15.459 / 31.541 | 1157 / 1658 / 1692 | 100003 of 100003 files; 200 of 200 seeded findings each pass |
-| Concurrent 100k pair | 23.420 | 1448 | Both scorecards complete |
+- 250k-file scorecard: cold, warm and incremental wall seconds 112.938,
+  40.260 and 62.700; sampled peak RSS 1692, 1914 and 2433 MiB; each pass
+  covered all 250003 files and detected all 100 seeded findings.
+- 100k files, three symbols and two rules: wall seconds 44.986, 15.459
+  and 31.541; sampled peak RSS 1157, 1658 and 1692 MiB; each pass covered
+  all 100003 files and detected all 200 seeded findings.
+- Concurrent 100k pair: 23.420 seconds, 1448 MiB sampled peak RSS; both
+  scorecards complete.
 
 The converging npm inventory measured 250,000 vertices and 749,996 edges: independent 61.608 seconds (1808 MiB RSS), shared 51.288 seconds (1813 MiB RSS), matching graph digests. Graph-only dependency-tree measurements were 5.628 and 5.525 seconds. Cargo optional-feature worker completed; the 100k Cargo workspace worker retained incomplete coverage with 100,001 packages. Zero provider requests. These results do not establish repeated percentiles, cross-platform speed limits, representative polyglot accuracy, or final release acceptance.
