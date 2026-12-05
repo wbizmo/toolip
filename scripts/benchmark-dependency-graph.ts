@@ -5,6 +5,7 @@ import { PerformanceObserver } from 'node:perf_hooks';
 import { spawnSync } from 'node:child_process';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { buildDependencyTree } from '../src/core/dependency-tree.js';
 import { readNpmDependencyGraph } from '../src/core/dependencies/inventory.js';
 import { readOtherEcosystemInventoryDetailed } from '../src/core/dependencies/ecosystem-inventory.js';
@@ -91,8 +92,17 @@ const workerFixture =
 const workerSize =
   workerIndex >= 0 ? Number(process.argv[workerIndex + 2]) : undefined;
 const benchmarkOutputPath = process.env.TOOLIP_BENCHMARK_OUTPUT
-  ? path.resolve(process.env.TOOLIP_BENCHMARK_OUTPUT)
+  ? path.resolve(process.cwd(), process.env.TOOLIP_BENCHMARK_OUTPUT)
   : undefined;
+if (benchmarkOutputPath) {
+  const relative = path.relative(process.cwd(), benchmarkOutputPath);
+  if (
+    relative === '..' ||
+    relative.startsWith(`..${path.sep}`) ||
+    path.isAbsolute(relative)
+  )
+    throw new Error('benchmark output must stay inside the current project');
+}
 const requestedSizes =
   workerIndex >= 0 ? [] : process.argv.slice(2).map(Number);
 const sizes = requestedSizes.length > 0 ? requestedSizes : defaultSizes;
@@ -1297,41 +1307,79 @@ if (workerIndex >= 0) {
   await runWorker(workerFixture, workerSize);
 } else {
   if (benchmarkOutputPath) writeFileSync(benchmarkOutputPath, '', 'utf8');
-  const scriptPath = path.resolve(
-    process.argv[1] ?? 'scripts/benchmark-dependency-graph.ts'
+  const scriptPath = fileURLToPath(import.meta.url);
+  const benchmarkHome = await mkdtemp(
+    path.join(os.tmpdir(), 'toolip-benchmark-home-')
   );
-  for (const size of sizes) {
-    for (const fixture of [
-      'malicious-content',
-      'secret-locations',
-      'source-tree',
-      'ast-directory-index',
-      'repository-scorecard',
-      'repository-scorecard-concurrent',
-      'npm-lock-wide',
-      'npm-lock-converging',
-      'cargo-lock-chain',
-      'cargo-optional-features',
-      'cargo-workspace-edges'
+  try {
+    const gitConfig = path.join(benchmarkHome, '.gitconfig');
+    await writeFile(gitConfig, '', { mode: 0o600 });
+    const childEnvironment: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH ?? '',
+      HOME: benchmarkHome,
+      USERPROFILE: benchmarkHome,
+      GIT_CONFIG_GLOBAL: gitConfig,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_NO_REPLACE_OBJECTS: '1',
+      GIT_OPTIONAL_LOCKS: '0',
+      TOOLIP_BENCHMARK_ISOLATED: 'true',
+      ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+      ...(process.env.WINDIR ? { WINDIR: process.env.WINDIR } : {}),
+      ...(process.env.TEMP ? { TEMP: process.env.TEMP } : {}),
+      ...(process.env.TMP ? { TMP: process.env.TMP } : {})
+    };
+    for (const name of [
+      'TOOLIP_BENCHMARK_SYMBOLS_PER_FILE',
+      'TOOLIP_BENCHMARK_SOURCE_BYTES',
+      'TOOLIP_BENCHMARK_SEEDED_FINDINGS',
+      'TOOLIP_BENCHMARK_RULES',
+      'TOOLIP_BENCHMARK_CONCURRENT_SCANS',
+      'TOOLIP_BENCHMARK_GRAPH_FANOUT'
     ]) {
-      const child = spawnSync(
-        process.execPath,
-        ['--import', 'tsx', scriptPath, '--worker', fixture, String(size)],
-        {
-          cwd: process.cwd(),
-          encoding: 'utf8',
-          env: { ...process.env, TOOLIP_BENCHMARK_ISOLATED: 'true' },
-          timeout: 600_000,
-          maxBuffer: 8 * 1024 * 1024
-        }
-      );
-      if (child.stdout) process.stdout.write(child.stdout);
-      if (child.stderr) process.stderr.write(child.stderr);
-      if (child.error) throw child.error;
-      if (child.status !== 0)
-        throw new Error(
-          `benchmark worker ${fixture} at ${size} exited with ${String(child.status)}`
-        );
+      const value = process.env[name];
+      if (value !== undefined) childEnvironment[name] = value;
     }
+    if (benchmarkOutputPath)
+      childEnvironment.TOOLIP_BENCHMARK_OUTPUT = benchmarkOutputPath;
+    for (const size of sizes) {
+      for (const fixture of [
+        'malicious-content',
+        'secret-locations',
+        'source-tree',
+        'ast-directory-index',
+        'repository-scorecard',
+        'repository-scorecard-concurrent',
+        'npm-lock-wide',
+        'npm-lock-converging',
+        'cargo-lock-chain',
+        'cargo-optional-features',
+        'cargo-workspace-edges'
+      ]) {
+        const child = spawnSync(
+          process.execPath,
+          ['--import', 'tsx', scriptPath, '--worker', fixture, String(size)],
+          {
+            cwd: process.cwd(),
+            encoding: 'utf8',
+            env: childEnvironment,
+            timeout: 600_000,
+            maxBuffer: 8 * 1024 * 1024,
+            killSignal: 'SIGTERM',
+            shell: false,
+            windowsHide: true
+          }
+        );
+        if (child.stdout) process.stdout.write(child.stdout);
+        if (child.stderr) process.stderr.write(child.stderr);
+        if (child.error) throw child.error;
+        if (child.status !== 0)
+          throw new Error(
+            `benchmark worker ${fixture} at ${size} exited with ${String(child.status)}`
+          );
+      }
+    }
+  } finally {
+    await rm(benchmarkHome, { recursive: true, force: true });
   }
 }
