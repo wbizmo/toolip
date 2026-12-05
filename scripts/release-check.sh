@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
+umask 077
 
 ROOT="$(pwd)"
 PACKAGE_NAME="$(node -p "require('./package.json').name")"
 VERSION="$(node -p "require('./package.json').version")"
 TARBALL="${PACKAGE_NAME}-${VERSION}.tgz"
+readonly EMPTY_GLOBAL_CONFIG="$(mktemp "${TMPDIR:-/tmp}/toolip-empty-global.npmrc.XXXXXX")"
+trap 'rm -f "$EMPTY_GLOBAL_CONFIG"' EXIT
 
 rm -f "${PACKAGE_NAME}"-*.tgz
 
-npm ci --ignore-scripts
+npm ci --ignore-scripts --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig="$EMPTY_GLOBAL_CONFIG"
 npm run verify
 npm pack --ignore-scripts
 

@@ -1,9 +1,9 @@
 {
   "version": 1,
   "repository": "wbizmo/toolip",
-  "issuedAt": "2026-12-01T15:45:59.000Z",
-  "expiresAt": "2026-12-08T15:45:59.000Z",
-  "lockfileSha256": "c83014c812bba97cfe96ed400a67630b4c0c1e74eeff7f299e14eb012b3b830a",
+  "issuedAt": "2026-12-05T01:38:00.000Z",
+  "expiresAt": "2026-12-12T01:38:00.000Z",
+  "lockfileSha256": "005af2175cf56983f13bc4cf1ac3ad1feeeac2609a474c81fcd4dff3a81a868a",
   "entries": [
     {
       "reason": "artifact-binary-content-uninspected:node_modules/@biomejs/cli-android-arm64",
@@ -368,7 +368,7 @@
     {
       "reason": "unresolved-child-process-execution:artifact:node_modules/cross-spawn/index.js:node_modules/cross-spawn",
       "location": "node_modules/cross-spawn",
-      "sha512": "fcf1d4215d71fe164ba4937c2a6c95d9a6244fca65978463439f539a1c242fff41e0774eb65050da9a2cea207671f551ce91879371d79516bcb1d558acf8c863"
+      "sha512": "f013cadabfac2960bcb038a74702f0ac532ada55d3041c33618101f4b882ce77ccbab3a2e053af41f96add738b186f873dd3125697be93fb3debe02d0c43a03e"
     },
     {
       "reason": "unresolved-child-process-execution:artifact:node_modules/detect-libc/lib/detect-libc.js:node_modules/detect-libc",
@@ -401,11 +401,6 @@
       "sha512": "4dbd85521078bd4b064257d2aae40b62402992e3c01505c6173c562871ee995cf674af97d51526fc79c80f8f937c819827591373039a0a4fdbb9808426be988d"
     },
     {
-      "reason": "unsupported-toolchain-execution:artifact:node_modules/@biomejs/biome/bin/biome:node_modules/@biomejs/biome",
-      "location": "node_modules/@biomejs/biome",
-      "sha512": "9f4b29ef841b495124597947eb9f532afe2824dca5c00bc3799f0af2fb7f3db705d719deb8d59ee7bcff1b40717e1d3472e7e159717a0e24ad2ccf3e8dc2d4a6"
-    },
-    {
       "reason": "unsupported-toolchain-execution:artifact:node_modules/@esbuild/android-arm/bin/esbuild:node_modules/@esbuild/android-arm",
       "location": "node_modules/@esbuild/android-arm",
       "sha512": "d24d85d76f57762a354dd25fcc9f2ccb5438eef503d8d9f07618807fb76b50dd440537cf7f886c142b66320bbfea6f094b3b01ae59958ee74c050a8e7c6f2eb1"
@@ -431,39 +426,9 @@
       "sha512": "16937338b14008a1b4a110586d9e5639e583d44a914c8597f7431a4485933b5f255583f1f1fa888eb752de98a18e70a44a6828a7acd51a44aa835bd764b92cbb"
     },
     {
-      "reason": "unsupported-toolchain-execution:artifact:node_modules/node-gyp/gyp/gyp_main.py:node_modules/node-gyp",
-      "location": "node_modules/node-gyp",
-      "sha512": "16937338b14008a1b4a110586d9e5639e583d44a914c8597f7431a4485933b5f255583f1f1fa888eb752de98a18e70a44a6828a7acd51a44aa835bd764b92cbb"
-    },
-    {
-      "reason": "unsupported-toolchain-execution:artifact:node_modules/node-gyp/gyp/pylib/gyp/__init__.py:node_modules/node-gyp",
-      "location": "node_modules/node-gyp",
-      "sha512": "16937338b14008a1b4a110586d9e5639e583d44a914c8597f7431a4485933b5f255583f1f1fa888eb752de98a18e70a44a6828a7acd51a44aa835bd764b92cbb"
-    },
-    {
-      "reason": "unsupported-toolchain-execution:artifact:node_modules/node-gyp/gyp/pylib/gyp/flock_tool.py:node_modules/node-gyp",
-      "location": "node_modules/node-gyp",
-      "sha512": "16937338b14008a1b4a110586d9e5639e583d44a914c8597f7431a4485933b5f255583f1f1fa888eb752de98a18e70a44a6828a7acd51a44aa835bd764b92cbb"
-    },
-    {
-      "reason": "unsupported-toolchain-execution:artifact:node_modules/node-gyp/gyp/pylib/gyp/mac_tool.py:node_modules/node-gyp",
-      "location": "node_modules/node-gyp",
-      "sha512": "16937338b14008a1b4a110586d9e5639e583d44a914c8597f7431a4485933b5f255583f1f1fa888eb752de98a18e70a44a6828a7acd51a44aa835bd764b92cbb"
-    },
-    {
-      "reason": "unsupported-toolchain-execution:artifact:node_modules/node-gyp/gyp/pylib/gyp/win_tool.py:node_modules/node-gyp",
-      "location": "node_modules/node-gyp",
-      "sha512": "16937338b14008a1b4a110586d9e5639e583d44a914c8597f7431a4485933b5f255583f1f1fa888eb752de98a18e70a44a6828a7acd51a44aa835bd764b92cbb"
-    },
-    {
       "reason": "unsupported-toolchain-execution:artifact:node_modules/railroad-diagrams/.npmignore:node_modules/railroad-diagrams",
       "location": "node_modules/railroad-diagrams",
       "sha512": "733f770e335e2d8d2276b08d387e8fbe264644df46261b1d9bd8699f56024bcefd7e3e16fb1e4814986191165cc1580c98517b47cd9403fece87e47c94b660e8"
-    },
-    {
-      "reason": "unsupported-toolchain-execution:artifact:node_modules/rolldown/dist/shared/binding-BXYS21Tf.mjs:node_modules/rolldown",
-      "location": "node_modules/rolldown",
-      "sha512": "6d6be532914a8937c329f9caec50b630f80f79609ffcaa70b2ae3d029756f8541a0596fa3ba759e0c00f6cf523a7b85842bc3f4686ea0b39fae0146b41e7061f"
     },
     {
       "reason": "unsupported-toolchain-execution:artifact:node_modules/vite/dist/node/chunks/node.js:node_modules/vite",
@@ -610,7 +575,7 @@
     "node_modules/cookie": "ca48b95e72ae7fbe74979d2e193965b7a90a20b6389d0d5e34841ab685c40726797568272aa6e7aa64eb044e41e0dee5acc24a436cad58c8933b6a34bfa130ff",
     "node_modules/cookie-signature": "0fbeae53bdee9525eb0f5517178284d93331555c21b270a07c0c9383d93c3fa2866639572ab38b7b874940a2370718b9c237ac6681572561253560633d931b86",
     "node_modules/cors": "b49b590411c0eaf8c801a17a12721aaba95a0413fd6aafd8de8b9526311fa076d105c1c100761c321ff0f0b0eb9363ef20c32af209a8a5ae43e15f1199baf11b",
-    "node_modules/cross-spawn": "fcf1d4215d71fe164ba4937c2a6c95d9a6244fca65978463439f539a1c242fff41e0774eb65050da9a2cea207671f551ce91879371d79516bcb1d558acf8c863",
+    "node_modules/cross-spawn": "f013cadabfac2960bcb038a74702f0ac532ada55d3041c33618101f4b882ce77ccbab3a2e053af41f96add738b186f873dd3125697be93fb3debe02d0c43a03e",
     "node_modules/cross-spawn/node_modules/isexe": "447c4c2e9f659ca1c61d19e0f5016144231b600715a67ebdb2648672addfdfac638155564e18f8aaa2db4cb96aed2b23f01f9f210d44b8210623694ab3241e23",
     "node_modules/cross-spawn/node_modules/which": "04b2374e5d535b73ef97bd25df2ab763ae22f9ac29c17aac181616924a8cb676d782b303fb28fbae15b492e103c7325a6171a3116e6881aa4a34c10a34c8e26c",
     "node_modules/debug": "446c305a7c10be455f6af295b76d8518bc3ec5849dcc04709b4aeee83853540dee994e6165cdbc57790ee2cb6062bcab4e52e9baf808f468a28e5b408cd6dca8",

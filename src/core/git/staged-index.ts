@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { ToolipError } from '../../errors/toolip-error.js';
 import {
   defaultTextFileBudget,
@@ -176,14 +175,10 @@ export async function listStagedEntries(
 }
 
 /**
- * Reads staged blobs by object ID through ONE `git cat-file --batch` process.
- * The worktree is never opened, so partial staging, deleted or renamed
- * worktree files and path tricks cannot change what is scanned. Any Git
- * failure, missing object or malformed stream rejects (fail closed).
- *
- * Memory is bounded by the budget: oversized blobs are drained without being
- * retained, and retained bytes never exceed maxTotalBytes.
- * Complexity: O(B) in blob bytes read; space O(min(B, maxTotalBytes)).
+ * Reads immutable index blobs without opening the worktree. First query only
+ * object metadata; oversized objects never enter the payload request. Fetch
+ * admitted blobs through a bounded second batch with exact header/body checks.
+ * O(N+B) time and O(N+B) space for N requested OIDs and B admitted bytes.
  */
 export async function readBlobs(
   root: string,
@@ -191,164 +186,111 @@ export async function readBlobs(
   budget: TextFileBudget = defaultTextFileBudget,
   signal?: AbortSignal
 ): Promise<Map<string, TextFileReadResult>> {
+  const fail = (message: string) =>
+    new ToolipError(message, {
+      code: 'GIT_INDEX_READ_FAILED',
+      exitCode: 1
+    });
+  if (
+    oids.length > 250_000 ||
+    Object.values(budget).some(
+      (value) => !Number.isSafeInteger(value) || value < 0
+    ) ||
+    budget.maxTotalBytes > 128 * 1024 * 1024
+  )
+    throw fail('Git index read exceeds the supported input budget.');
+  if (signal?.aborted) throw fail('Git index read was cancelled.');
   const unique = [...new Set(oids)];
   const results = new Map<string, TextFileReadResult>();
   if (unique.length === 0) return results;
-
-  for (const oid of unique) {
-    if (!/^[0-9a-f]{40,64}$/u.test(oid)) {
-      throw new ToolipError('Invalid object ID in the Git index listing.', {
-        code: 'GIT_INDEX_READ_FAILED',
-        exitCode: 1
-      });
+  if (unique.some((oid) => !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(oid)))
+    throw fail('Invalid object ID in the Git index listing.');
+  const read = async (
+    mode: '--batch-check' | '--batch',
+    ids: string[],
+    maxBuffer: number
+  ) => {
+    const result = await runGit(['--no-replace-objects', 'cat-file', mode], {
+      cwd: root,
+      signal,
+      timeoutMs: 30_000,
+      maxBuffer,
+      input: `${ids.join('\n')}\n`
+    });
+    if (result.code !== 0)
+      throw fail('Git could not provide the requested staged blobs.');
+    return result.stdout;
+  };
+  const sizes = new Map<string, number>();
+  const metadata = await read('--batch-check', unique, unique.length * 128);
+  const lines = metadata.toString('ascii').split('\n');
+  if (lines.pop() !== '' || lines.length !== unique.length)
+    throw fail('Git returned incomplete staged blob metadata.');
+  let total = 0;
+  const accepted: string[] = [];
+  for (let i = 0; i < unique.length; i++) {
+    const oid = unique[i];
+    if (oid === undefined) throw fail('Missing requested Git object ID.');
+    const match = /^([0-9a-f]{40}|[0-9a-f]{64}) blob (\d+)$/u.exec(
+      lines[i] ?? ''
+    );
+    const size = Number(match?.[2]);
+    if (!match || match[1] !== oid || !Number.isSafeInteger(size) || size < 0)
+      throw fail('Git returned invalid staged blob metadata.');
+    if (size > budget.maxFileBytes)
+      results.set(oid, { status: 'oversized', bytes: size });
+    else if (
+      size > budget.maxTotalBytes - total ||
+      accepted.length >= budget.maxFiles
+    )
+      results.set(oid, { status: 'budget-exceeded', bytes: size });
+    else {
+      sizes.set(oid, size);
+      accepted.push(oid);
+      total += size;
     }
   }
-
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn('git', ['cat-file', '--batch'], {
-      cwd: root,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      windowsHide: true,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }
-    });
-
-    // Reject only after the child has exited so no `git cat-file` process
-    // outlives the call (a lingering child keeps its cwd locked on Windows).
-    let failure: ToolipError | undefined;
-    let exited = false;
-    const fail = (message: string) => {
-      failure ??= new ToolipError(message, {
-        code: 'GIT_INDEX_READ_FAILED',
-        exitCode: 1
-      });
-      if (exited) {
-        reject(failure);
-        return;
-      }
-      child.kill();
-    };
-
-    let pending: Buffer = Buffer.alloc(0);
-    let index = 0;
-    let retained = 0;
-    let filesRead = 0;
-    let expect: {
-      oid: string;
-      size: number;
-      kept: Buffer[];
-      got: number;
-      keep: boolean;
-    } | null = null;
-    let stderr = '';
-
-    const onAbort = () => fail('Git index read was cancelled.');
-    signal?.addEventListener('abort', onAbort, { once: true });
-
-    child.stderr.on('data', (chunk: Buffer) => {
-      if (stderr.length < 2000) stderr += chunk.toString('utf8');
-    });
-    child.on('error', () => {
-      // 'close' may never fire when spawn itself failed.
-      exited = true;
-      fail('Git is required but could not be started.');
-    });
-
-    child.stdout.on('data', (chunk: Buffer) => {
-      pending = pending.length === 0 ? chunk : Buffer.concat([pending, chunk]);
-
-      for (;;) {
-        if (!expect) {
-          const newline = pending.indexOf(0x0a);
-          if (newline === -1) return;
-          const header = pending.subarray(0, newline).toString('utf8');
-          pending = pending.subarray(newline + 1);
-          const oid = unique[index];
-          const parts = header.split(' ');
-
-          if (
-            oid === undefined ||
-            parts[0] !== oid ||
-            parts[1] !== 'blob' ||
-            !/^\d+$/u.test(parts[2] ?? '')
-          ) {
-            fail(
-              `Git could not provide staged blob ${oid ?? '?'} (${header.slice(0, 80)}).`
-            );
-            return;
-          }
-
-          const size = Number(parts[2]);
-          const keep =
-            size <= budget.maxFileBytes &&
-            retained + size <= budget.maxTotalBytes &&
-            filesRead < budget.maxFiles;
-          if (!keep) {
-            results.set(oid, {
-              status:
-                size > budget.maxFileBytes ? 'oversized' : 'budget-exceeded',
-              bytes: size
-            });
-          }
-          expect = { oid, size, kept: [], got: 0, keep };
-          if (keep) {
-            retained += size;
-            filesRead += 1;
-          }
-        }
-
-        // Body is `size` bytes followed by one LF.
-        const needed = expect.size + 1 - expect.got;
-        if (pending.length === 0) return;
-        const take = Math.min(needed, pending.length);
-        if (expect.keep) expect.kept.push(pending.subarray(0, take));
-        expect.got += take;
-        pending = pending.subarray(take);
-
-        if (expect.got < expect.size + 1) return;
-
-        if (expect.keep) {
-          const body = Buffer.concat(expect.kept).subarray(0, expect.size);
-          const sample = body.subarray(0, 8 * 1024);
-          results.set(
-            expect.oid,
-            sample.includes(0)
-              ? { status: 'binary', bytes: expect.size }
-              : {
-                  status: 'ok',
-                  content: body.toString('utf8'),
-                  bytes: expect.size
-                }
-          );
-        }
-        expect = null;
-        index += 1;
-      }
-    });
-
-    child.on('close', (code) => {
-      exited = true;
-      signal?.removeEventListener('abort', onAbort);
-      if (failure) {
-        reject(failure);
-        return;
-      }
-      if (code !== 0 || index !== unique.length || expect) {
-        reject(
-          new ToolipError(
-            `Reading staged content from Git failed${stderr ? `: ${stderr.trim().split('\n')[0]?.slice(0, 160)}` : ''}. Refusing to treat the commit as clean.`,
-            { code: 'GIT_INDEX_READ_FAILED', exitCode: 1 }
-          )
-        );
-        return;
-      }
-      resolve();
-    });
-
-    child.stdin.on('error', () => undefined);
-    child.stdin.end(`${unique.join('\n')}\n`);
-  });
-
-  return results;
+  if (accepted.length > 0) {
+    const output = await read(
+      '--batch',
+      accepted,
+      total + accepted.length * 128
+    );
+    let cursor = 0;
+    for (const oid of accepted) {
+      if (signal?.aborted) throw fail('Git index read was cancelled.');
+      const newline = output.indexOf(10, cursor);
+      const size = sizes.get(oid);
+      if (size === undefined) throw fail('Missing admitted Git blob size.');
+      if (
+        newline < 0 ||
+        newline - cursor > 127 ||
+        output.subarray(cursor, newline).toString('ascii') !==
+          `${oid} blob ${size}`
+      )
+        throw fail('Git returned a mismatched staged blob header.');
+      const end = newline + 1 + size;
+      if (end >= output.length || output[end] !== 10)
+        throw fail('Git returned a truncated staged blob.');
+      const body = output.subarray(newline + 1, end);
+      results.set(
+        oid,
+        body.subarray(0, 8 * 1024).includes(0)
+          ? { status: 'binary', bytes: size }
+          : { status: 'ok', content: body.toString('utf8'), bytes: size }
+      );
+      cursor = end + 1;
+    }
+    if (cursor !== output.length)
+      throw fail('Git returned unexpected trailing blob bytes.');
+  }
+  return new Map(
+    unique.map((oid) => {
+      const result = results.get(oid);
+      if (!result) throw fail('Missing staged blob result.');
+      return [oid, result];
+    })
+  );
 }
 
 /** Used by tests/diagnostics: confirms the directory is inside a work tree. */

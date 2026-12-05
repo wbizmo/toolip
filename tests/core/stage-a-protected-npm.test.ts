@@ -1,0 +1,79 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  scanText,
+  workflowRunCommands
+} from '../../scripts/stage-a-gate.mjs';
+
+const workflowPath = '.github/workflows/stage-a.yml';
+const workflow = readFileSync(workflowPath, 'utf8');
+
+function npmCoverageReasons(source: string, sourcePath = workflowPath) {
+  const reasons: string[] = [];
+  scanText(sourcePath, source, reasons);
+  return reasons.filter((reason) =>
+    reason.startsWith('unverified-npm-resolution:')
+  );
+}
+
+describe('protected Stage A npm configuration coverage', () => {
+  it('recognizes both exact scripts-disabled temporary configuration steps', () => {
+    expect(npmCoverageReasons(workflow)).toEqual([]);
+    expect(
+      workflowRunCommands(workflow, workflowPath).filter(
+        (command) => command.verifiedProtectedNpmInstall
+      )
+    ).toHaveLength(2);
+  });
+
+  it('does not trust the same commands in a different workflow', () => {
+    expect(npmCoverageReasons(workflow, '.github/workflows/other.yml')).not.toEqual([]);
+  });
+
+  it.each([
+    ['npm_config_registry: https://registry.npmjs.org/', 'npm_config_registry: https://invalid.example/'],
+    ['npm ci --ignore-scripts --no-audit', 'npm ci --no-audit'],
+    [': > "$RUNNER_TEMP/toolip-empty-global.npmrc"', ': >> "$RUNNER_TEMP/toolip-empty-global.npmrc"'],
+    ['shell: bash', 'shell: sh'],
+    ['CI: \'true\'', 'CI: \'true\'\n          PATH: /tmp'],
+    ['npm ci --ignore-scripts --no-audit', 'npm ci --ignore-scripts --no-audit --registry=https://invalid.example/']
+  ])('rejects a modified protected install (%s)', (before, after) => {
+    expect(workflow).toContain(before);
+    expect(npmCoverageReasons(workflow.replace(before, after))).not.toEqual([]);
+  });
+  it('recognizes a private temporary npm global config in the release check', () => {
+    const releaseCheck = readFileSync('scripts/release-check.sh', 'utf8');
+    expect(
+      npmCoverageReasons(releaseCheck, 'scripts/release-check.sh')
+    ).toEqual([]);
+    const duplicateConfig = releaseCheck.replace(
+      '--globalconfig="$EMPTY_GLOBAL_CONFIG"',
+      '--globalconfig=/dev/null'
+    );
+    expect(
+      npmCoverageReasons(duplicateConfig, 'scripts/release-check.sh')
+    ).not.toEqual([]);
+  });
+
+
+  it('trusts the scanner Git fixture harness only at the exact reviewed blob', () => {
+    const sourcePath = 'tests/core/stage-a-gate.test.ts';
+    const source = readFileSync(sourcePath, 'utf8');
+    const reasons: string[] = [];
+    scanText(sourcePath, source, reasons);
+    expect(reasons).not.toContain(
+      'unresolved-child-process-execution:' + sourcePath
+    );
+
+    const tampered = source + [
+      "import { execFileSync } from 'node:child_process';",
+      "execFileSync('echo', ['untrusted']);"
+    ].join('\n');
+    const tamperedReasons: string[] = [];
+    scanText(sourcePath, tampered, tamperedReasons);
+    expect(tamperedReasons).toContain(
+      'unresolved-child-process-execution:' + sourcePath
+    );
+  });
+
+});

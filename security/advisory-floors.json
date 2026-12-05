@@ -1,6 +1,6 @@
 {
-  "$comment": "Offline regression gate (issues #50, #51): any installed copy matching a vulnerable range fails scripts/verify-lockfile.mjs. Derived from npm audits through 2026-12-01; a live `npm audit` still runs in CI for newer advisories. Never delete an entry to make a build pass; remove only when the range can no longer be installed by any supported dependency range.",
-  "generatedOn": "2026-12-01",
+  "$comment": "Offline regression gate (issues #50, #51): any installed copy matching a vulnerable range fails scripts/verify-lockfile.mjs. Derived from npm audits through 2026-12-05; a live `npm audit` still runs in CI for newer advisories. Never delete an entry to make a build pass; remove only when the range can no longer be installed by any supported dependency range.",
+  "generatedOn": "2026-12-05",
   "packages": {
     "@hono/node-server": {
       "vulnerable": ">=1.19.10 <2.1.3",
@@ -44,8 +44,8 @@
       ]
     },
     "cross-spawn": {
-      "vulnerable": "<6.0.7 || >=7.0.0 <7.1.0",
-      "advisories": ["GHSA-ghv9-86vm-4v8m"]
+      "vulnerable": "<6.0.8 || >=7.0.0 <7.1.1",
+      "advisories": ["GHSA-ghv9-86vm-4v8m", "GHSA-w3gc-668g-rf8f"]
     },
     "glob": {
       "vulnerable": ">=9.0.0 <=14.0.1 || >=13.0.5 <14.0.6",
