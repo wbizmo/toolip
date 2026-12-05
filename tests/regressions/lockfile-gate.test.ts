@@ -53,7 +53,11 @@ function lockWith(
   return spawnSync(process.execPath, [script], {
     cwd: dir,
     encoding: 'utf8',
-    env: { ...process.env, ADVISORY_FLOORS: advisoryFile }
+    env: { ADVISORY_FLOORS: advisoryFile },
+    timeout: 5_000,
+    maxBuffer: 1024 * 1024,
+    shell: false,
+    windowsHide: true
   });
 }
 
@@ -101,7 +105,9 @@ describe('lockfile integrity and version sync (issues #50, #51, #52)', () => {
   it.each([
     ['@modelcontextprotocol/sdk', '1.29.0'],
     ['zod', '3.25.76'],
-    ['proxy-addr', '2.0.7']
+    ['proxy-addr', '2.0.7'],
+    ['cross-spawn', '7.1.0'],
+    ['cross-spawn', '6.0.7']
   ])('fails for known-vulnerable %s@%s', (name, version) => {
     const r = lockWith((lock) => {
       lock.packages[`node_modules/${name}`] = {
@@ -302,7 +308,14 @@ describe('lockfile integrity and version sync (issues #50, #51, #52)', () => {
   });
 
   it('keeps the real committed lockfile clean', () => {
-    const real = spawnSync(process.execPath, [script], { encoding: 'utf8' });
+    const real = spawnSync(process.execPath, [script], {
+      encoding: 'utf8',
+      env: {},
+      timeout: 5_000,
+      maxBuffer: 1024 * 1024,
+      shell: false,
+      windowsHide: true
+    });
     expect(real.stderr).toBe('');
     expect(real.status).toBe(0);
     expect(JSON.parse(readFileSync('package-lock.json', 'utf8')).version).toBe(

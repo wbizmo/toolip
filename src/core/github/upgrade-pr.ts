@@ -98,14 +98,99 @@ export type UpgradePrOptions = {
   policyFile?: string;
 };
 
+const allowedUpgradeExecutables = new Set([
+  'git', 'gh', 'npm', 'pnpm', 'corepack'
+]);
+const allowedUpgradeGitSubcommands = new Set([
+  'rev-parse', 'status', 'worktree', 'diff', 'add', 'commit', 'push',
+  'remote', 'show-ref', 'ls-remote', 'branch'
+]);
+
+// This command boundary accepts only Toolip's fixed GitHub-upgrade operations.
+// Package-manager installs stay lifecycle-disabled and Git hooks/remote actions
+// remain limited to the explicitly requested PR workflow.
+function isAllowedUpgradeRuntimeCommand(
+  command: string,
+  args: readonly string[]
+): boolean {
+  if (
+    !allowedUpgradeExecutables.has(command) ||
+    args.length === 0 ||
+    args.length > 64 ||
+    args.some((argument) =>
+      typeof argument !== 'string' ||
+      argument.length > 16_384 ||
+      argument.includes('\0')
+    )
+  ) return false;
+
+  if (command === 'git') {
+    let index = 0;
+    while (args[index] === '-c') {
+      const config = args[index + 1] ?? '';
+      if (config === 'core.fsmonitor=false') {
+        index += 2;
+        continue;
+      }
+      if (config.startsWith('core.hooksPath=')) {
+        const hooksPath = config.slice('core.hooksPath='.length);
+        const tempRoot = path.resolve(os.tmpdir());
+        const relative = path.relative(tempRoot, path.resolve(hooksPath));
+        if (
+          !path.isAbsolute(hooksPath) ||
+          !relative ||
+          relative.startsWith('..') ||
+          path.isAbsolute(relative)
+        ) return false;
+        index += 2;
+        continue;
+      }
+      return false;
+    }
+    return allowedUpgradeGitSubcommands.has(args[index] ?? '');
+  }
+
+  if (command === 'gh')
+    return args[0] === 'pr' &&
+      (args[1] === 'create' || args[1] === 'list');
+
+  const joined = args.join('\0');
+  if (command === 'npm')
+    return [
+      '--version',
+      'ci\0--ignore-scripts',
+      'install\0--package-lock-only\0--ignore-scripts'
+    ].includes(joined);
+  if (command === 'pnpm')
+    return [
+      '--version',
+      'install\0--lockfile-only\0--ignore-scripts',
+      'install\0--frozen-lockfile\0--ignore-scripts'
+    ].includes(joined);
+  if (command === 'corepack')
+    return [
+      'yarn\0--version',
+      'yarn\0install\0--immutable\0--mode=skip-build',
+      'yarn\0install\0--frozen-lockfile\0--ignore-scripts\0--non-interactive'
+    ].includes(joined);
+  return false;
+}
+
 const defaultRuntime: UpgradePrRuntime = {
   async exec(command, args, cwd, signal, env) {
+    if (!isAllowedUpgradeRuntimeCommand(command, args)) {
+      throw new ToolipError('The requested upgrade subprocess is not allowed.', {
+        code: 'UPGRADE_COMMAND_UNSAFE',
+        exitCode: 1
+      });
+    }
     const result = await execFileAsync(command, args, {
       cwd,
       encoding: 'utf8',
       maxBuffer: 8 * 1024 * 1024,
       timeout: 5 * 60 * 1_000,
       killSignal: 'SIGTERM',
+      shell: false,
       ...(env ? { env } : {}),
       signal
     });

@@ -1,14 +1,12 @@
 import type { Command } from 'commander';
 import chalk from 'chalk';
-import { access } from 'node:fs/promises';
-import path from 'node:path';
-import { TOOLIP_VERSION } from '../config/version.js';
+import { resolvePackageVersion, TOOLIP_VERSION } from '../config/version.js';
 import { assessNodeRuntime } from '../core/runtime-check.js';
 
-async function canAccess(filePath: string): Promise<boolean> {
+// The package identity belongs to the installed CLI, not to the scanned project.
+function hasInstalledPackageIdentity(): boolean {
   try {
-    await access(filePath);
-    return true;
+    return resolvePackageVersion() === TOOLIP_VERSION;
   } catch {
     return false;
   }
@@ -35,7 +33,7 @@ export function registerSelfTestCommand(program: Command): void {
         },
         {
           label: 'Package Manifest Found',
-          passed: await canAccess(path.join(process.cwd(), 'package.json'))
+          passed: hasInstalledPackageIdentity()
         },
         {
           label: 'Scanner Foundation Ready',

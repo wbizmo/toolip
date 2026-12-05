@@ -1,5 +1,6 @@
-import { access, chmod, readFile, stat } from 'node:fs/promises';
+import { access, chmod, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
+import os from 'node:os';
 import path from 'node:path';
 
 const root = process.cwd();
@@ -30,29 +31,44 @@ if (process.platform !== 'win32') {
   }
 }
 
-const cliVersion = execFileSync(process.execPath, [cliPath, '--version'], {
-  cwd: root,
-  encoding: 'utf8'
-}).trim();
-
-if (cliVersion !== manifest.version) {
-  throw new Error(
-    `CLI version ${cliVersion} does not match package version ${manifest.version}.`
-  );
-}
-
-execFileSync(process.execPath, [cliPath, 'self-test'], {
-  cwd: root,
-  encoding: 'utf8',
-  stdio: 'pipe'
-});
-
-execFileSync(process.execPath, [cliPath, '--help'], {
-  cwd: root,
-  encoding: 'utf8',
-  stdio: 'pipe'
-});
-
-console.log(
-  `Built package verification passed for toolip@${manifest.version}.`
+const privateHome = await mkdtemp(
+  path.join(os.tmpdir(), 'toolip-package-verify-')
 );
+const env = {
+  PATH: process.env.PATH ?? '',
+  HOME: privateHome,
+  USERPROFILE: privateHome,
+  ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+  ...(process.env.WINDIR ? { WINDIR: process.env.WINDIR } : {}),
+  ...(process.env.TEMP ? { TEMP: process.env.TEMP } : {}),
+  ...(process.env.TMP ? { TMP: process.env.TMP } : {})
+};
+const runCli = (args) =>
+  execFileSync(process.execPath, [cliPath, ...args], {
+    cwd: root,
+    env,
+    encoding: 'utf8',
+    timeout: 30_000,
+    maxBuffer: 8 * 1024 * 1024,
+    stdio: 'pipe',
+    windowsHide: true
+  });
+
+try {
+  const cliVersion = runCli(['--version']).trim();
+
+  if (cliVersion !== manifest.version) {
+    throw new Error(
+      `CLI version ${cliVersion} does not match package version ${manifest.version}.`
+    );
+  }
+
+  runCli(['self-test']);
+  runCli(['--help']);
+
+  console.log(
+    `Built package verification passed for toolip@${manifest.version}.`
+  );
+} finally {
+  await rm(privateHome, { recursive: true, force: true });
+}

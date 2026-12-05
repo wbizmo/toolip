@@ -7,7 +7,7 @@ type PackageManifest = {
   version?: string;
 };
 
-function resolvePackageVersion(): string {
+export function resolvePackageVersion(): string {
   let directory = path.dirname(fileURLToPath(import.meta.url));
   const root = path.parse(directory).root;
 
@@ -19,10 +19,7 @@ function resolvePackageVersion(): string {
         readFileSync(manifestPath, 'utf8')
       ) as PackageManifest;
 
-      if (
-        manifest.name === 'toolip' &&
-        typeof manifest.version === 'string'
-      ) {
+      if (manifest.name === 'toolip' && typeof manifest.version === 'string') {
         return manifest.version;
       }
     } catch {
@@ -32,9 +29,7 @@ function resolvePackageVersion(): string {
     directory = path.dirname(directory);
   }
 
-  throw new Error(
-    'Unable to resolve Toolip version from package.json.'
-  );
+  throw new Error('Unable to resolve Toolip version from package.json.');
 }
 
 export const TOOLIP_VERSION = resolvePackageVersion();
