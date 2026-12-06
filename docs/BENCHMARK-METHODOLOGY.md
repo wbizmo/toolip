@@ -127,7 +127,7 @@ The expanded campaign runs isolated synthetic fixture workers against the correc
 Five repeated source trials per size/pass use nearest-rank percentiles; graph
 measurements and polyglot passes are individual observations. Retain incomplete
 and failed graph outcomes and do not equate exit zero with complete coverage.
-Fixture source copies and raw logs are in [the campaign directory](benchmarks/batch17-20261206/README.md).
+Fixture provenance and raw logs are in [the campaign directory](benchmarks/batch17-20261206/README.md).
 Time to first finding remains unavailable for aggregate scorecards. Host memory
 is not the process or container limit. The incremental polyglot digest labels
 the initial fixture. No universal performance target is approved by these data.

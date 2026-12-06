@@ -51,6 +51,5 @@ The campaign covers 100k/250k synthetic source files, variable 256–640 byte
 polyglot files, planted JS/TS findings, separate dependency graphs and negative
 symlink/cancellation cases. Graph layouts include pnpm 9, Yarn classic, Poetry,
 Go vendor declarations, Maven export and Composer chains. Go source/checksum
-evidence and 250k Java/Composer limits are explicitly incomplete. Reproduction
-inputs, original fixture hashes and results are preserved in
+evidence and 250k Java/Composer limits are explicitly incomplete. Archived fixture provenance, original fixture hashes and results are documented in
 [the campaign directory](benchmarks/batch17-20261206/README.md).

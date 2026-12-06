@@ -856,7 +856,7 @@ passed. Malformed pnpm duplicate/ambiguous keys were rejected. The corrected
 source tree `90e17fb79d103bc36f336b6f26554a13b1fe8f08` was qualified on
 [Render](https://dashboard.render.com/static/srv-dc90h0l9el5s739h10qg/deploys/dep-dcabpue8bjmc739ipp1g)
 and squash-merged in [#161](https://github.com/wbizmo/toolip/pull/161).
-Raw evidence and fixture source copies are in [the campaign directory](benchmarks/batch17-20261206/README.md).
+Raw evidence and archived fixture provenance are in [the campaign directory](benchmarks/batch17-20261206/README.md).
 
 These are controlled synthetic workloads, not a universal speed or memory
 budget. Remaining release work includes complete graph evidence for bounded or
