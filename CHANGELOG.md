@@ -6,6 +6,8 @@ The format follows Keep a Changelog principles, and Toolip uses semantic version
 
 ## Unreleased
 
+- Adopt PolyForm Noncommercial 1.0.0 for the authorized v3.2.1 release, with separate commercial licensing and preservation of earlier MIT grants and third-party notices.
+
 - Add opt-in bounded npm SLSA provenance verification against an external per-package issuer, certificate-identity and source-repository policy; unverified results remain explicit, and SBOM integrity stays declared until archive bytes are checked.
 - Add exact packed npm tarball Sigstore attest/create/verify commands and make the protected publish workflow attest, verify, preserve and publish the same archive under its exact GitHub Actions OIDC identity.
 - Add strict operator-managed Ed25519 trust stores for report and SBOM verification, with project binding, external-path enforcement, maximum age, activation/expiry windows, rotation and immediate key revocation; preserve explicit one-off verification for migration.

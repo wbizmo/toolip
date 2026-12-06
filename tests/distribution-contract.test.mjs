@@ -17,7 +17,7 @@ test('formula pins four immutable platform archives and checksums', () => {
     );
     assert.ok(formula.includes(a.sha256));
   }
-  assert.match(formula, /license "MIT"/);
+  assert.match(formula, /license "PolyForm-Noncommercial-1\.0\.0"/);
   assert.match(formula, /libexec\.install/);
 });
 test('refuses missing platforms, unsafe versions and duplicate checksums', () => {
@@ -34,6 +34,7 @@ test('refuses missing platforms, unsafe versions and duplicate checksums', () =>
 test('OCI pins a base digest and defaults to non-root immutable runtime', () => {
   const file = readFileSync('integrations/distribution/Dockerfile', 'utf8');
   assert.match(file, /FROM buildpack-deps:bookworm-scm@sha256:[a-f0-9]{64}/);
+  assert.match(file, /org\.opencontainers\.image\.licenses="PolyForm-Noncommercial-1\.0\.0"/);
   assert.match(file, /USER 65532:65532/);
   assert.match(file, /ENTRYPOINT \["\/opt\/toolip\/toolip"\]/);
   assert.doesNotMatch(file, /\bRUN\b.*(?:curl|wget|npm install)/);

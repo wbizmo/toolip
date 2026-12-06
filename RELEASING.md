@@ -96,4 +96,8 @@ Normal CI (`.github/workflows/ci.yml`, cross-platform build/test/coverage and pa
 
 ## Emergency exceptions
 
-If an urgent compatible v2.2.x security hotfix is needed before v3.2.1, it needs separate explicit release approval, the same guards and a deliberate version/tag. A routine merge does not authorize an emergency publication.
+If an urgent compatible v2.2.x security hotfix is needed before v3.2.1, it needs separate explicit release approval, the same guards and a deliberate version/tag. A routine merge does not authorize an emergency publication. Any v2.2.x hotfix prepared from the MIT-licensed release line must retain MIT unless a different license is explicitly approved and all necessary rights are established. Before publication, verify that the packaged LICENSE, package.json license field, lockfile root license and distribution metadata match the separately approved hotfix license.
+
+## v3.2.1 licensing gate
+
+Before approving v3.2.1 release, verify the licensor's legal identity and written ownership or commercial relicensing rights, contributor permissions and third-party notices. The npm manifest, root lockfile entry, license files, portable bundle, editor package metadata, Homebrew and OCI metadata must identify the same approved license. Preserve old MIT grants and the historical notice. Keep the source-available description accurate; do not republish or retag v2.2.1 under different terms. Distribution channels require separate authorization. See [commercial licensing](COMMERCIAL-LICENSING.md).
