@@ -841,9 +841,7 @@ describe('trusted Stage A Git-object scanner', () => {
 
       const changedReasons: string[] = [];
       scanText(name, license + '\n', changedReasons);
-      expect(changedReasons).toContain(
-        'unsupported-toolchain-execution:' + name
-      );
+      expect(changedReasons).toContain('unsupported-toolchain-execution:' + name);
 
       const executableReasons: string[] = [];
       scanText(
@@ -865,7 +863,7 @@ describe('trusted Stage A Git-object scanner', () => {
     const fixture = await repo({ LICENSE: license, 'README.md': 'docs\n' });
     expect(
       scanGitTree(fixture.root, fixture.sha, { changedPaths: ['README.md'] })
-    ).toMatchObject({ status: 'passed', incompleteReasons: [], findings: [] });
+    ).toMatchObject({ status: 'approved', incompleteReasons: [], findings: [] });
   });
 
   it('checks shebang commands without treating JavaScript identifiers as shell commands', () => {
