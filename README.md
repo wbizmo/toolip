@@ -448,4 +448,4 @@ GitHub: https://github.com/wbizmo
 
 ## License
 
-MIT © Ashibuogwu Williams.
+MIT © Zivora Logic Ventures.
