@@ -3,7 +3,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import fg from 'fast-glob';
 import semver from 'semver';
-import { parseDocument } from 'yaml';
+import { isMap, isScalar, isSeq, parseDocument } from 'yaml';
 import { readBoundedUtf8File } from '../bounded-file.js';
 import type {
   DependencyEdge,
@@ -429,12 +429,42 @@ export async function readPnpmDependencyGraph(
   const lockText = fileSource
     ? readCapturedText(fileSource, 'pnpm-lock.yaml')
     : await readBoundedText(path.join(root, 'pnpm-lock.yaml'));
+  // yaml's per-pair duplicate check scans preceding siblings. Large flat
+  // package/snapshot maps therefore become quadratic. Validate every map once
+  // before materializing it, preserving rejection of duplicate keys.
   const document = parseDocument(lockText, {
-    uniqueKeys: true,
+    uniqueKeys: false,
     prettyErrors: false
   });
   if (document.errors.length)
     throw new Error('pnpm lockfile is malformed or has duplicate keys');
+  const pending: unknown[] = [document.contents];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (isMap(node)) {
+      const keys = new Set<string>();
+      for (const pair of node.items) {
+        // pnpm maps use scalar keys. Reject complex/alias keys rather than
+        // permit ambiguous coercion or overwrite during toJS conversion.
+        const key = pair.key;
+        if (
+          !isScalar(key) ||
+          (key.value !== null &&
+            !['string', 'number', 'boolean', 'bigint'].includes(
+              typeof key.value
+            ))
+        )
+          throw new Error('pnpm lockfile contains an unsupported map key');
+        const normalized = key.value === null ? '' : String(key.value);
+        if (keys.has(normalized))
+          throw new Error('pnpm lockfile is malformed or has duplicate keys');
+        keys.add(normalized);
+        pending.push(pair.value);
+      }
+    } else if (isSeq(node)) {
+      for (const item of node.items) pending.push(item);
+    }
+  }
   const lock = record(document.toJS());
   const packageMap = record(lock?.packages);
   if (!lock || !packageMap)
