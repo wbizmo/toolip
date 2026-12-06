@@ -680,7 +680,7 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
     'src/core/github/remote-audit.ts':
       '645b116b56a6bd0c90fc869f1de84ae5ec4f2a94',
     'tests/core/stage-a-gate.test.ts':
-      'b3f2d804c0dc838cae407dcace004b0ebf3af4d7',
+      '3bba2322f7a396683cd9db9a64ae3877f0195999',
     'tests/regressions/lockfile-gate.test.ts':
       'e491952e92f084b89503fe2aae90b16f769f11bc'
   };
@@ -942,7 +942,7 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /'-c',\s*'core\.hooksPath=\/dev\/null'/u
     ];
     return (
-      expectedBlob[sourcePath] === 'b3f2d804c0dc838cae407dcace004b0ebf3af4d7' &&
+      expectedBlob[sourcePath] === '3bba2322f7a396683cd9db9a64ae3877f0195999' &&
       calls.length === 33 &&
       calls.every(
         (call) =>
