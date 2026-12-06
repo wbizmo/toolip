@@ -137,3 +137,18 @@ the tip is retained for publication identity checks. No-write reservations
 are released; ambiguous write attempts remain claimed. Unrelated unmounted
 checkout paths do not prevent service startup, and ledger separation is
 rechecked before review execution.
+
+## Hosted GitHub App pilot
+
+The hosted runtime is separate from the self-hosted CLI runner above. It
+accepts signed PR webhooks, provisions immutable Git objects without checking
+out or executing repository code, and uses the canonical diff/review engine.
+Its controlled public playground deployment is limited to one worker, four
+active or queued jobs, 120-second scans, 1 MiB webhook bodies, a 320 MiB RAM
+and 20% of one logical CPU aggregate ceiling, and a dedicated 1 GiB filesystem.
+The rate-limit implementation adds authenticated global and per-IP token
+buckets, durable repository/installation/day quotas, queued synchronize
+coalescing and a bounded redelivery ledger. These controls require deployment
+qualification, including migration of existing state. Hosted onboarding is not
+open to arbitrary repositories. GitHub does not automatically retry failed
+webhook deliveries; operators explicitly redeliver after recovery.

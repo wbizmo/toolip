@@ -807,3 +807,58 @@ Linux x64, Node 24.22.1, two logical CPUs, Intel Xeon Platinum 8375C. One measur
   scorecards complete.
 
 The converging npm inventory measured 250,000 vertices and 749,996 edges: independent 61.608 seconds (1808 MiB RSS), shared 51.288 seconds (1813 MiB RSS), matching graph digests. Graph-only dependency-tree measurements were 5.628 and 5.525 seconds. Cargo optional-feature worker completed; the 100k Cargo workspace worker retained incomplete coverage with 100,001 packages. Zero provider requests. These results do not establish repeated percentiles, cross-platform speed limits, representative polyglot accuracy, or final release acceptance.
+
+## Batch 17 scale campaign — 2026-12-06
+
+The hosted Linux x64 campaign used Node 24.22.1 and two available logical CPUs
+on Intel Xeon Platinum 8375C hosts. The repeated campaign measured five trials
+per source size and pass on commit `cf4541925ba12b1434323490582d81b3891acaa8`.
+The following values are milliseconds (nearest-rank p50/p95), with maximum
+sampled RSS in MiB. The p95 is the maximum of five observations, not a
+production service-level guarantee.
+
+- 100,000 files, cold: p50 40071 ms, p95 40856 ms; peak sampled RSS 1109 MiB.
+- 100,000 files, warm: p50 13964 ms, p95 14591 ms; peak sampled RSS 1600 MiB.
+- 100,000 files, incremental: p50 26122 ms, p95 26651 ms; peak sampled RSS 1641 MiB.
+- 250,000 files, cold: p50 115342 ms, p95 117609 ms; peak sampled RSS 1745 MiB.
+- 250,000 files, warm: p50 42490 ms, p95 43057 ms; peak sampled RSS 2025 MiB.
+- 250,000 files, incremental: p50 63647 ms, p95 67184 ms; peak sampled RSS 2612 MiB.
+
+The 30 repeated source measurements reported complete eligible-file coverage
+and the 100 planted AST findings. The separate six-row polyglot campaign on
+`3714bddc53402ecc12888c8c716f681acba4d9b6` scanned 100,004 and 250,004 files
+across TypeScript, JavaScript, Python, Go, Rust, Java and PHP; each pass found
+all 200 planted JS/TS rule occurrences, with no unexpected seeded-rule
+findings. Source bytes were 44,800,252 and 112,000,252. Cold/warm/incremental
+wall seconds were 35.183/11.259/20.953 and 92.988/40.658/46.489, respectively.
+The planted rules are JS/TS only; this is not a seven-language vulnerability
+accuracy claim. The incremental fixture hash labels the initial fixture, not
+the mutated tree. Time to first finding is unavailable from the aggregate API.
+
+Separate graph measurements preserve exact cardinality and coverage:
+
+- npm: 100k and 250k wide and converging graphs completed; converging edges
+  299,996 and 749,996. Cold/warm graph-only measurements are separate.
+- pnpm: previous 150-second timeout; corrected 100k and 250k graphs completed
+  in 7.51 and 20.65 seconds, respectively, with zero warnings.
+- Yarn: 100k/250k complete in 2.52/6.13 seconds.
+- Poetry: 100k/250k complete in 2.52/5.85 seconds.
+- Go: 250k stack overflow corrected; 250k observed instances/edges in 3.43
+  seconds, but checksum and transitive vendor evidence remain incomplete.
+- Java and Composer: 100k complete in 1.17 and 1.82 seconds; 250k requests
+  returned incomplete 100k bounded inventories. No ceiling was silently raised.
+- Cargo: optional-feature fixtures completed; workspace fixtures remained
+  incomplete at both sizes because registry feature resolution was unverified.
+
+The original graph campaign retained failed and incomplete results. Symlink
+containment, pre-aborted snapshot and in-flight Composer cancellation checks
+passed. Malformed pnpm duplicate/ambiguous keys were rejected. The corrected
+source tree `90e17fb79d103bc36f336b6f26554a13b1fe8f08` was qualified on
+[Render](https://dashboard.render.com/static/srv-dc90h0l9el5s739h10qg/deploys/dep-dcabpue8bjmc739ipp1g)
+and squash-merged in [#161](https://github.com/wbizmo/toolip/pull/161).
+Raw evidence and archived fixture provenance are in [the campaign directory](benchmarks/batch17-20261206/README.md).
+
+These are controlled synthetic workloads, not a universal speed or memory
+budget. Remaining release work includes complete graph evidence for bounded or
+unsupported paths, independently repeated graph/axis sweeps, full integration
+and accuracy qualification, and larger stress tiers under #55.
