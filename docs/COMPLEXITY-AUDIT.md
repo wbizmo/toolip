@@ -1561,3 +1561,16 @@ or speed ceiling is inferred. No npm publication is authorized.
 ## Batch 17 benchmark fixture correction — 2026-12-05
 
 The generated-repository benchmark previously attempted to mutate Git through the deliberately read-only analyzer interface. The correction isolates setup from production analysis, bounds two fixed Git invocations and cleans private configuration. Fixture generation and staging cost includes file count, total bytes, directory/index metadata and the external Git implementation; no universal linear time claim is made for Git indexing. Concurrent scorecards retain separate bounded result caches; the measured 250k incremental sampled RSS reached 2433 MiB. The [expanded observations](BENCHMARKS.md) provide additional measured dimensions, not proof of a peak-space bound, a complete polyglot audit or an approved release budget.
+
+## Batch 17 large-graph corrections — 2026-12-06
+
+PR #161 replaces YAML's repeated sibling duplicate-key comparisons with a
+single indexed walk over map pairs. Expected duplicate-check work changes from
+quadratic in the largest map to linear in total visited pairs, with auxiliary
+key sets and traversal storage bounded by parsed nodes. The parser and JS
+materialization still have their own time/space costs; this is not a worst-case
+bound for arbitrary YAML. Scalar key normalization detects coercion collisions
+and rejects complex keys. The Go module declaration append now iterates instead
+of passing an unbounded array as function arguments; append work is linear in
+declarations with the existing output storage. No graph completeness or source
+budget was relaxed. The before/after measurements are in [benchmarks](BENCHMARKS.md).

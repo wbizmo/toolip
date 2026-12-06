@@ -121,3 +121,13 @@ campaign was made.
 ## Batch 17 post-merge scale evidence — 2026-12-05
 
 The expanded campaign runs isolated synthetic fixture workers against the corrected benchmark source, with exact source-tree and blob identity recorded. Generated Git fixtures use private configuration, fixed argument vectors, bounded subprocesses and no shell; the analyzer's Git interface remains read-only. Output stays inside the temporary project. Each worker exits independently, with incomplete ecosystem results retained rather than interpreted as clean. The published thirteen rows represent one observation per pass, not repeated p50 or p95. Raw records and hardware details appear in [benchmarks](BENCHMARKS.md). Representative multi-language inputs, repeated trials, cancellation and independent memory profiling remain required.
+
+## Repeated and polyglot campaigns — 2026-12-06
+
+Five repeated source trials per size/pass use nearest-rank percentiles; graph
+measurements and polyglot passes are individual observations. Retain incomplete
+and failed graph outcomes and do not equate exit zero with complete coverage.
+Fixture source copies and raw logs are in [the campaign directory](benchmarks/batch17-20261206/README.md).
+Time to first finding remains unavailable for aggregate scorecards. Host memory
+is not the process or container limit. The incremental polyglot digest labels
+the initial fixture. No universal performance target is approved by these data.

@@ -1,0 +1,73 @@
+import {createHash} from 'node:crypto';
+import {mkdtemp, mkdir, writeFile, rm, symlink} from 'node:fs/promises';
+import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import os from 'node:os';
+import path from 'node:path';
+import {createProjectSnapshot} from '../src/application/project-snapshot.js';
+import {createScannerContext} from '../src/core/scanner-context.js';
+import {AnalysisResultCache,MAX_ANALYSIS_CACHE_ENTRIES} from '../src/application/task-scheduler.js';
+import {buildSecurityScorecard} from '../src/application/security-scorecard.js';
+import assert from 'node:assert/strict';
+
+const size=Number(process.argv[2]);
+assert([100000,250000].includes(size));
+const root=await mkdtemp(path.join(os.tmpdir(),'toolip-polyglot-'));
+const hash=createHash('sha256'), expected=new Set(), counts={}, sourceFiles=[];
+const langs=['ts','js','py','go','rs','java','php'];
+const bodies={
+ ts:'export const safeFixture = 7;\n',js:'export const safeFixture = 7;\n',
+ py:'def safe_fixture():\n    return 7\n',go:'package fixture\nfunc SafeFixture() int { return 7 }\n',
+ rs:'pub fn safe_fixture() -> i32 { 7 }\n',java:'class SafeFixture { int value() { return 7; } }\n',
+ php:'<?php function safeFixture() { return 7; }\n'
+};
+let bytes=0;
+const git=(args)=>{const r=spawnSync('git',['-c','core.hooksPath=/dev/null','-c','protocol.allow=never',...args],{cwd:root,env:{PATH:process.env.PATH,HOME:process.env.HOME,GIT_CONFIG_GLOBAL:'/dev/null',GIT_CONFIG_NOSYSTEM:'1',GIT_TERMINAL_PROMPT:'0'},shell:false,timeout:120000,maxBuffer:1048576});assert.equal(r.status,0,'generated fixture git operation failed');};
+function sampleIo(){try{return readFileSync('/proc/self/io','utf8').split('\n').filter(x=>/^(read_bytes|write_bytes|rchar|wchar):/.test(x)).map(x=>x.split(':').map(y=>y.trim())).reduce((o,[k,v])=>(o[k]=Number(v),o),{});}catch{return {};}}
+try{
+ const meta={ 'package.json':JSON.stringify({name:'toolip-polyglot-fixture',version:'1.0.0'}),'package-lock.json':JSON.stringify({name:'toolip-polyglot-fixture',version:'1.0.0',lockfileVersion:3,packages:{'':{name:'toolip-polyglot-fixture',version:'1.0.0'}}}),'.gitignore':'.env*\n*.pem\n*.key\nnode_modules/\n','README.md':'# Generated benchmark only\n' };
+ const tasks=[];
+ for(let i=0;i<size;i++){
+  const ext=langs[i%langs.length],dir='src/'+ext+'/module-'+String(Math.floor(i/700)).padStart(4,'0'),name=dir+'/file-'+String(i).padStart(6,'0')+'.'+ext;
+  let body=bodies[ext];const seeded=i<700&&(ext==='js'||ext==='ts');
+  if(seeded){body+="eval('fixture-only');\n";expected.add(name);}
+  const comment=ext==='py'?'#':'//';
+  const target=256+(i%4)*128;
+  body+=comment+'x'.repeat(Math.max(0,target-Buffer.byteLength(body)-comment.length-1))+'\n';
+  counts[ext]=(counts[ext]??0)+1;bytes+=Buffer.byteLength(body);hash.update(name).update('\0').update(body).update('\0');
+  sourceFiles.push(name);tasks.push([name,body]);
+ }
+ for(const [name,body] of Object.entries(meta)){bytes+=Buffer.byteLength(body);hash.update(name).update('\0').update(body).update('\0');tasks.push([name,body]);}
+ for(let i=0;i<tasks.length;i+=128)await Promise.all(tasks.slice(i,i+128).map(async([name,body])=>{const dest=path.join(root,name);await mkdir(path.dirname(dest),{recursive:true});await writeFile(dest,body);}));
+ const fixtureSha256=hash.digest('hex'), fileCount=tasks.length;tasks.length=0;
+ git(['init','--template=','.']);git(['add','--','.']);
+ let previous;const cache=new AnalysisResultCache(Math.min(MAX_ANALYSIS_CACHE_ENTRIES,size*2));
+ for(const pass of ['cold','warm','incremental']){
+  if(pass==='incremental')await writeFile(path.join(root,sourceFiles[0]),bodies.ts+"eval('fixture-only');\n// changed revision\n");
+  const before=performance.now(),cpu=process.cpuUsage(),io=sampleIo();let rss=process.memoryUsage().rss,heap=process.memoryUsage().heapUsed;
+  const sampler=setInterval(()=>{const x=process.memoryUsage();rss=Math.max(rss,x.rss);heap=Math.max(heap,x.heapUsed);},10);sampler.unref();
+  try{
+   const budget={maxFiles:fileCount,maxFileBytes:4096,maxTotalBytes:fileCount*4096};
+   const context=await createScannerContext(root,{maxFiles:fileCount});
+   const snapshot=await createProjectSnapshot(root,{...budget,discoveredFiles:context.files,previous});
+   const result=await buildSecurityScorecard(root,{}, {scannerContext:context,snapshot,projectSnapshot:snapshot,analysisCache:cache,analysisTimeoutMs:600000,offline:true,budget});
+   const observed=new Set(result.findings.filter(f=>f.ruleId==='TLP-AST-001').map(f=>f.file??f.path??f.location?.path??f.location?.file));
+   // Exact finding record shape is checked from the engine rather than inferring filename from a count.
+   const expectedDetected=[...expected].filter(f=>observed.has(f)).length;
+   const unexpected=[...observed].filter(f=>!expected.has(f)).length;
+   const end=performance.now(),usage=process.cpuUsage(cpu),after=process.memoryUsage(),ioAfter=sampleIo();
+   const row={fixture:'polyglot-source-mix',size,pass,commit:process.env.GIT_COMMIT,fixtureSha256,languageCounts:counts,sourceBytes:bytes,filesDiscovered:context.summary.totalFiles,wallMs:end-before,userCpuMs:usage.user/1000,systemCpuMs:usage.system/1000,peakRssBytes:Math.max(rss,after.rss),peakHeapBytes:Math.max(heap,after.heapUsed),io:Object.fromEntries(Object.keys(io).map(k=>[k,ioAfter[k]-io[k]])),snapshotMetrics:snapshot.metrics,cacheMetrics:result.cacheMetrics,coverage:result.coverage,analysisState:result.analysis.state,seededExpected:expected.size,seededDetected:expectedDetected,unexpectedSeededRuleFindings:unexpected,actualSeededRuleCount:result.findings.filter(f=>f.ruleId==='TLP-AST-001').length,timeToFirstFindingMs:null,scope:'generated seven-language file mix; JS/TS AST seed truth only; no cross-language AST claim'};
+   console.log('POLYGLOT_ROW '+JSON.stringify(row));
+   previous=snapshot;
+   if(context.summary.totalFiles!==fileCount||result.analysis.state!=='complete'||result.coverage.state!=='complete'||expectedDetected!==expected.size||unexpected!==0)process.exitCode=1;
+  }finally{clearInterval(sampler);}
+ }
+ // Explicit pre-aborted snapshot and symlink handling separate from comparable passes.
+ const ctrl=new AbortController();ctrl.abort();
+ await assert.rejects(()=>createProjectSnapshot(root,{signal:ctrl.signal,maxFiles:fileCount,maxFileBytes:4096,maxTotalBytes:fileCount*4096}));
+ await symlink('/dev/null',path.join(root,'outside-fixture-link'));
+ const ctx=await createScannerContext(root,{maxFiles:fileCount+2});
+ const included=ctx.files.some(f=>f.relativePath==='outside-fixture-link');
+ if(included)await assert.rejects(()=>createProjectSnapshot(root,{discoveredFiles:ctx.files,maxFiles:fileCount+2,maxFileBytes:4096,maxTotalBytes:(fileCount+2)*4096}),/snapshot incomplete/);
+ console.log('POLYGLOT_NEGATIVE '+JSON.stringify({size,cancelledSnapshotRejected:true,externalSymlinkDiscovered:included,externalSymlinkBytesNotCaptured:true}));
+}finally{await rm(root,{recursive:true,force:true});}

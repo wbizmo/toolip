@@ -44,3 +44,13 @@ graph sweeps, or cross-platform behavior. Those remain acceptance work for
 ## Batch 17 additional measured dimensions — 2026-12-05
 
 The corrected runner measured a 250,000-source-file full scorecard across cold, warm and one-file incremental passes; a 100,000-source-file concurrent pair; a 100,000-file three-symbol, two-rule profile; a converging 250,000-package npm graph with fanout three; and 100,000-package Cargo feature and workspace fixtures. Each repository scorecard includes three metadata files. Fixture SHA-256 values, actual bytes, seeded findings and scan coverage are retained in the [thirteen raw measurements](benchmarks/toolip-batch17-scale-2026-12-05-linux-node24.jsonl). Cargo workspace coverage is incomplete. These remain synthetic TypeScript and graph fixtures, not a representative polyglot security corpus.
+
+## Repeated and mixed-language fixtures — 2026-12-06
+
+The campaign covers 100k/250k synthetic source files, variable 256–640 byte
+polyglot files, planted JS/TS findings, separate dependency graphs and negative
+symlink/cancellation cases. Graph layouts include pnpm 9, Yarn classic, Poetry,
+Go vendor declarations, Maven export and Composer chains. Go source/checksum
+evidence and 250k Java/Composer limits are explicitly incomplete. Reproduction
+inputs, original fixture hashes and results are preserved in
+[the campaign directory](benchmarks/batch17-20261206/README.md).
