@@ -4,8 +4,10 @@ Toolip welcomes focused bug fixes, security-rule improvements, provider integrat
 
 ## Contribution licensing
 
-Contribute only material you are authorized to license. The v3.2.1 source is
-subject to the repository's PolyForm Noncommercial license. Before accepting
+Contribute only material you are authorized to license. The PolyForm Noncommercial license applies to development-source contributions
+made after the authorized licensing transition is merged into `main`. Released
+artifacts are subject to PolyForm starting with the authorized v3.2.1 release.
+Previously granted MIT rights remain unchanged. Before accepting
 contributions for separate commercial licensing, maintainers must obtain
 appropriate written rights from the contributor or confirm existing rights.
 Do not assume a pull request or a sign-off transfers copyright or permits

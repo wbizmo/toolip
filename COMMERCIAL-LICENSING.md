@@ -18,6 +18,6 @@ Previously granted MIT rights, including rights in Toolip v2.2.1 and earlier MIT
 
 ## Contributions
 
-Submit only material you have the right to license. Contributions are subject to the repository license and any separately agreed contributor terms. A separately executed contributor agreement or written permission is required before relying on rights beyond that license for commercial relicensing. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Submit only material you have the right to license. Contributions are subject to the repository license and any separately agreed contributor terms. A separately executed contributor agreement or written permission is required before relying on rights beyond that license for commercial relicensing. See [CONTRIBUTING.md](https://github.com/wbizmo/toolip/blob/main/CONTRIBUTING.md).
 
-The new license is effective for the authorized v3.2.1 release; it is not a retroactive change to previously distributed packages.
+The PolyForm license applies to development-source contributions made after the authorized licensing transition is merged into `main`. Released artifacts are subject to PolyForm starting with the authorized v3.2.1 release. Previously granted MIT rights remain unchanged.

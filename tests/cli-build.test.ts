@@ -23,7 +23,7 @@ describe('CLI build configuration', () => {
 
     expect(pkg.name).toBe('toolip');
     expect(pkg.bin.toolip).toMatch(/^\.?\/?dist\/src\/index\.js$/);
-    expect(pkg.license).toBe('MIT');
+    expect(pkg.license).toBe('PolyForm-Noncommercial-1.0.0');
     expect(pkg.author).toContain('Ashibuogwu Williams');
   });
 

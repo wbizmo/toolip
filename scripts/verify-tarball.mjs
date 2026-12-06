@@ -115,7 +115,14 @@ for await (const entry of entries(expanded, {
     throw new Error('Packed file count exceeds budget');
   const relative = name.slice('package/'.length);
   if (
-    !['package.json', 'README.md', 'LICENSE'].includes(relative) &&
+    ![
+      'package.json',
+      'README.md',
+      'LICENSE',
+      'LICENSE.md',
+      'LICENSE-MIT',
+      'COMMERCIAL-LICENSING.md'
+    ].includes(relative) &&
     !relative.startsWith('dist/src/')
   )
     throw new Error('Unexpected packed path');
@@ -136,6 +143,9 @@ const requiredFiles = [
   'package/package.json',
   'package/README.md',
   'package/LICENSE',
+  'package/LICENSE.md',
+  'package/LICENSE-MIT',
+  'package/COMMERCIAL-LICENSING.md',
   'package/dist/src/index.js',
   'package/dist/src/commands/npm-attestation.js',
   'package/dist/src/core/npm-package-attestation.js',
