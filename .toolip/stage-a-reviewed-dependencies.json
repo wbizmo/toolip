@@ -3,7 +3,7 @@
   "repository": "wbizmo/toolip",
   "issuedAt": "2026-12-05T01:38:00.000Z",
   "expiresAt": "2026-12-12T01:38:00.000Z",
-  "lockfileSha256": "005af2175cf56983f13bc4cf1ac3ad1feeeac2609a474c81fcd4dff3a81a868a",
+  "lockfileSha256": "ce7060feb3cc2b30e7cca95246834ef1602079c36c1f73e3fc0fdd035fb46b6d",
   "entries": [
     {
       "reason": "artifact-binary-content-uninspected:node_modules/@biomejs/cli-android-arm64",

@@ -119,6 +119,7 @@ export async function createRuntimeBundle({
       'package-lock.json',
       'README.md',
       'LICENSE',
+      'LICENSE.md',
       'LICENSE-MIT',
       'COMMERCIAL-LICENSING.md'
     ])
