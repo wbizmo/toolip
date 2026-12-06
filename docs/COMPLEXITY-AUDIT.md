@@ -1564,10 +1564,13 @@ The generated-repository benchmark previously attempted to mutate Git through th
 
 ## Batch 17 large-graph corrections — 2026-12-06
 
-PR #161 replaces YAML's repeated sibling duplicate-key comparisons with a
-single indexed walk over map pairs. Expected duplicate-check work changes from
-quadratic in the largest map to linear in total visited pairs, with auxiliary
-key sets and traversal storage bounded by parsed nodes. The parser and JS
+PR #161 replaces repeated sibling duplicate-key comparisons specifically in
+readPnpmDependencyGraph with one indexed walk. Let P be visited parsed nodes
+and K the total length of normalized scalar keys. Expected duplicate-check
+work is O(P + K), versus quadratic sibling comparisons for large maps with
+bounded-size keys. Auxiliary index/traversal space is O(P + K), not a bound
+on the entire parser. Other YAML consumers, including Yarn Berry, retain
+their existing duplicate-check behavior. The parser and JS
 materialization still have their own time/space costs; this is not a worst-case
 bound for arbitrary YAML. Scalar key normalization detects coercion collisions
 and rejects complex keys. The Go module declaration append now iterates instead

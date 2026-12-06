@@ -11,7 +11,7 @@ Local-first security for software projects. Toolip analyzes source code, exact d
 
 ## Requirements and installation
 
-Use a supported patched Node.js 22 or 24 runtime. See the [runtime security guide](docs/RUNTIME-AND-DEPENDENCY-SECURITY.md) for minimum patch versions. Install the package from npm; the badges and releases page report the available published version.
+Use a supported patched Node.js 22 or 24 runtime. See the [runtime security guide](docs/RUNTIME-AND-DEPENDENCY-SECURITY.md) for minimum patch versions. The currently published npm version is 2.2.1. This guide covers the v3.2.1 source tree; features added since 2.2.1, including GitHub App reviews, require a source build until the new package is published.
 
 ```sh
 npm install --global toolip
@@ -26,12 +26,12 @@ Run from your repository root. No account or project configuration is required f
 ```sh
 toolip scan --offline --fail-on-incomplete
 toolip doctor
-toolip score
-toolip vulnerabilities
+toolip score --offline
+toolip vulnerabilities --offline
 toolip sbom --format cyclonedx
 ```
 
-Toolip distinguishes complete, incomplete and failed analysis. Offline advisory coverage depends on the evidence you provide. Use the command's help for options and [analysis status](docs/ANALYSIS-STATUS.md) for exit codes.
+Toolip distinguishes complete, incomplete and failed analysis. Offline advisory coverage depends on the verified snapshots you provide. Without the offline option, score and vulnerability analysis can query registry/advisory providers using public dependency names and resolved versions; scoped npm names are withheld from OSV by default. Use the command's help for options and [analysis status](docs/ANALYSIS-STATUS.md) for exit codes.
 
 ## Capabilities
 
