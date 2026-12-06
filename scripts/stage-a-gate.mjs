@@ -676,7 +676,7 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
     'scripts/benchmark-dependency-graph.ts':
       'bb49c8e74b9f1c67b5a4d140334ee0139dc17431',
     'scripts/verify-package.mjs': '7f5e2fe2f8536060c3b0edce0e2d514717742776',
-    'scripts/verify-tarball.mjs': 'ad89217be6a7564112f462521df945c5c9d0098d',
+    'scripts/verify-tarball.mjs': '18dd66ebc2571533554a2d6ad35949fde39a1e6d',
     'src/core/github/remote-audit.ts':
       '645b116b56a6bd0c90fc869f1de84ae5ec4f2a94',
     'tests/core/stage-a-gate.test.ts':
@@ -739,7 +739,7 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /await rm\(prefix,/u
     ];
     return (
-      expectedBlob[sourcePath] === 'ad89217be6a7564112f462521df945c5c9d0098d' &&
+      expectedBlob[sourcePath] === '18dd66ebc2571533554a2d6ad35949fde39a1e6d' &&
       calls.length === 2 &&
       calls.every(
         (call) =>
