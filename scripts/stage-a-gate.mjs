@@ -6192,6 +6192,20 @@ function traceChangedEntrypoints(
   };
 }
 
+// The exact reviewed PolyForm legal text contains prose that matches the
+// extensionless-file toolchain heuristic. Suppress only that one heuristic
+// for these canonical copies, never by filename alone. All other checks and
+// execution-reference tracing remain active; edited bytes require review.
+function isReviewedCanonicalLicense(name, text) {
+  return (
+    (name === 'LICENSE' ||
+      name === 'integrations/vscode/LICENSE' ||
+      name === 'integrations/jetbrains/src/main/resources/META-INF/LICENSE') &&
+    createHash('sha256').update(text, 'utf8').digest('hex') ===
+      'a540d4d4078b7bbbcc015a622e0f3df82798a90e993a672f9c894e26d786ce0a'
+  );
+}
+
 export function scanText(name, text, incompleteReasons = []) {
   const findings = [];
   const dependencyArtifact = name.startsWith('artifact:node_modules/');
@@ -6444,7 +6458,10 @@ export function scanText(name, text, incompleteReasons = []) {
       incompleteReasons.push(`unverified-npm-resolution:${name}`);
     if (hasDynamicShellCommandResolution(text))
       incompleteReasons.push(`dynamic-command-resolution:${name}`);
-    if (hasUnsupportedToolchainExecution(text))
+    if (
+      hasUnsupportedToolchainExecution(text) &&
+      !isReviewedCanonicalLicense(name, text)
+    )
       incompleteReasons.push(`unsupported-toolchain-execution:${name}`);
   }
   const scanContent = executableText
