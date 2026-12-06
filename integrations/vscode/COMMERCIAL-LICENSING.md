@@ -1,8 +1,8 @@
 # Toolip licensing
 
-Toolip v3.2.1 is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md), a source-available license, not an OSI-approved open-source license.
+Toolip v3.2.1 is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE), a source-available license, not an OSI-approved open-source license.
 
-Zivora Logic Ventures, operating under the Zivora Labs brand, is the intended licensor for the v3.2.1 release. Original author: Ashibuogwu Williams.
+Zivora Logic Ventures, operating under the Zivora Labs brand, is the licensor for the v3.2.1 release. Original author: Ashibuogwu Williams.
 
 ## Noncommercial use
 
@@ -14,7 +14,7 @@ Commercial use outside the PolyForm permitted purposes requires a separate writt
 
 ## Earlier releases and third-party material
 
-Previously granted MIT rights, including rights in Toolip v2.2.1 and earlier MIT-licensed copies, remain in force. The [historical MIT notice and terms](LICENSE-MIT) are retained for material subject to those grants. Third-party components retain their respective notices and license terms. The new license does not revoke existing grants or claim rights in material the licensor does not control.
+Previously granted MIT rights, including rights in Toolip v2.2.1 and earlier MIT-licensed copies, remain in force. The [historical MIT notice and terms](HISTORICAL-MIT.md) are retained for material subject to those grants. Third-party components retain their respective notices and license terms. The new license does not revoke existing grants or claim rights in material the licensor does not control.
 
 ## Contributions
 

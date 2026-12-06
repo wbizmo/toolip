@@ -1,3 +1,7 @@
+# Historical MIT notice — previously granted rights
+
+The MIT terms below apply to material already received or otherwise available under the prior MIT grants, including Toolip v2.2.1 and earlier MIT-licensed copies. They are retained to satisfy those grants and are not an alternative license for new material governed by PolyForm Noncommercial 1.0.0. The original copyright and permission notice follows verbatim.
+
 MIT License
 
 Copyright (c) 2026 Ashibuogwu Williams

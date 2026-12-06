@@ -119,8 +119,7 @@ for await (const entry of entries(expanded, {
       'package.json',
       'README.md',
       'LICENSE',
-      'LICENSE.md',
-      'LICENSE-MIT',
+      'docs/legal/HISTORICAL-MIT.md',
       'COMMERCIAL-LICENSING.md'
     ].includes(relative) &&
     !relative.startsWith('dist/src/')
@@ -143,8 +142,7 @@ const requiredFiles = [
   'package/package.json',
   'package/README.md',
   'package/LICENSE',
-  'package/LICENSE.md',
-  'package/LICENSE-MIT',
+  'package/docs/legal/HISTORICAL-MIT.md',
   'package/COMMERCIAL-LICENSING.md',
   'package/dist/src/index.js',
   'package/dist/src/commands/npm-attestation.js',
