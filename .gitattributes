@@ -1,4 +1,14 @@
+# Preserve LF for text across platforms; Git auto-detects binary files.
+* text=auto eol=lf
 *.ts text eol=lf
 *.mjs text eol=lf
 *.json text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
 "*.sh" text eol=lf
+
+# Preserve the reviewed license bytes on every checkout.
+/LICENSE text eol=lf
+/integrations/vscode/LICENSE text eol=lf
+/integrations/jetbrains/src/main/resources/META-INF/LICENSE text eol=lf

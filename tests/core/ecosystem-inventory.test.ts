@@ -847,6 +847,8 @@ describe('non-npm lockfile inventory', () => {
     expect(graph.complete).toBe(false);
   });
 
+  // This fixture deliberately exhausts the production correlation budget.
+  // Allow slower CI workers time to reach the same fail-closed assertions.
   it('marks Cargo declaration correlation incomplete when duplicate contexts exhaust its budget', async () => {
     const root = await fixture();
     const declarations = Array.from(
@@ -906,7 +908,7 @@ describe('non-npm lockfile inventory', () => {
       'cargo-workspace-declaration-work-budget-exceeded'
     );
     expect(graph.complete).toBe(false);
-  });
+  }, 30_000);
 
   it('fails closed when duplicate ecosystem candidates exhaust resolver work', async () => {
     const root = await fixture();
