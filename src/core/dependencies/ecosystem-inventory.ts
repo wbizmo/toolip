@@ -5693,14 +5693,13 @@ export async function readOtherEcosystemInventoryDetailed(
       // declarations only to reconcile it; do not turn the lower-bound
       // requirements into additional installed identities.
       const declarationWarnings: string[] = [];
-      declarations.push(
-        ...parseGoMod(
-          module.text,
-          module.path,
-          declarationWarnings,
-          moduleReplacements
-        )
-      );
+      for (const declaration of parseGoMod(
+        module.text,
+        module.path,
+        declarationWarnings,
+        moduleReplacements
+      ))
+        declarations.push(declaration);
       for (const exclusion of parseGoExcludedVersions(module.text, warnings))
         excludedGoVersions.add(exclusion);
       for (const warning of declarationWarnings) {
