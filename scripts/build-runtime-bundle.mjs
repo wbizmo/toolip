@@ -119,11 +119,14 @@ export async function createRuntimeBundle({
       'package-lock.json',
       'README.md',
       'LICENSE',
-      'LICENSE.md',
-      'LICENSE-MIT',
       'COMMERCIAL-LICENSING.md'
     ])
       await copyFile(path.join(source, file), path.join(app, file));
+    await mkdir(path.join(app, 'docs', 'legal'), { recursive: true });
+    await copyFile(
+      path.join(source, 'docs', 'legal', 'HISTORICAL-MIT.md'),
+      path.join(app, 'docs', 'legal', 'HISTORICAL-MIT.md')
+    );
     await cp(path.join(source, 'dist', 'src'), path.join(app, 'dist', 'src'), {
       recursive: true,
       dereference: false,

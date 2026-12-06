@@ -7,6 +7,9 @@ RELEASE_NOTES_*.md
 tests/fixtures
 vendor/stage-a-yaml-parser.mjs
 # Preserve the published legal text verbatim.
-/LICENSE.md
-/integrations/vscode/LICENSE.md
-/integrations/jetbrains/src/main/resources/META-INF/LICENSE.md
+/LICENSE
+/docs/legal/HISTORICAL-MIT.md
+/integrations/vscode/LICENSE
+/integrations/vscode/HISTORICAL-MIT.md
+/integrations/jetbrains/src/main/resources/META-INF/LICENSE
+/integrations/jetbrains/src/main/resources/META-INF/HISTORICAL-MIT.md

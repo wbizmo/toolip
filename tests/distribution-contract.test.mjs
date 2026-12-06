@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { renderFormula } from '../integrations/distribution/homebrew-formula.mjs';
 const assets = ['darwin-x64', 'darwin-arm64', 'linux-x64', 'linux-arm64'].map(
   (platform, i) => ({ platform, sha256: String(i + 1).repeat(64) })
@@ -38,4 +38,31 @@ test('OCI pins a base digest and defaults to non-root immutable runtime', () => 
   assert.match(file, /USER 65532:65532/);
   assert.match(file, /ENTRYPOINT \["\/opt\/toolip\/toolip"\]/);
   assert.doesNotMatch(file, /\bRUN\b.*(?:curl|wget|npm install)/);
+});
+
+test('distributions carry a single current license and scoped historical notices', () => {
+  const license = readFileSync('LICENSE', 'utf8');
+  const historical = readFileSync('docs/legal/HISTORICAL-MIT.md', 'utf8');
+  assert.match(license, /PolyForm Noncommercial License 1\.0\.0/);
+  assert.doesNotMatch(license, /MIT License/);
+  assert.match(historical, /not an alternative license/);
+  assert.match(historical, /MIT License\n\nCopyright \(c\) 2026 Ashibuogwu Williams/);
+  for (const directory of [
+    'integrations/vscode/',
+    'integrations/jetbrains/src/main/resources/META-INF/'
+  ]) {
+    assert.equal(readFileSync(directory + 'LICENSE', 'utf8'), license);
+    assert.equal(readFileSync(directory + 'HISTORICAL-MIT.md', 'utf8'), historical);
+    assert.equal(existsSync(directory + 'LICENSE.md'), false);
+    assert.equal(existsSync(directory + 'LICENSE-MIT'), false);
+  }
+  for (const obsolete of ['LICENSE.md', 'LICENSE-MIT']) {
+    assert.equal(existsSync(obsolete), false);
+  }
+  const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+  assert.equal(manifest.license, 'PolyForm-Noncommercial-1.0.0');
+  assert.ok(manifest.files.includes('LICENSE'));
+  assert.ok(manifest.files.includes('docs/legal/HISTORICAL-MIT.md'));
+  assert.ok(!manifest.files.includes('LICENSE-MIT'));
+  assert.ok(!manifest.files.includes('LICENSE.md'));
 });
