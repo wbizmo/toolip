@@ -6,7 +6,7 @@ ARG TOOLIP_VERSION
 ARG SOURCE_REVISION
 LABEL org.opencontainers.image.title="Toolip" \
       org.opencontainers.image.source="https://github.com/wbizmo/toolip" \
-      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0" \
       org.opencontainers.image.vendor="Zivora Logic Ventures" \
       org.opencontainers.image.version=${TOOLIP_VERSION} \
       org.opencontainers.image.revision=${SOURCE_REVISION}

@@ -23,3 +23,7 @@ exceptions remain explicit in the existing Toolip policy workflow.
 The IntelliJ 2025.3.3 SDK candidate ZIP and structure checks passed in Linux
 validation. Marketplace signing, actual installed IDE host behavior and
 cross-platform verification remain separate from this build.
+
+## License
+
+The v3.2.1 integration is distributed under PolyForm Noncommercial 1.0.0. Earlier MIT grants remain valid. See the included license notices and [commercial licensing](../../COMMERCIAL-LICENSING.md).

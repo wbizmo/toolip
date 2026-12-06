@@ -118,7 +118,9 @@ export async function createRuntimeBundle({
       'package.json',
       'package-lock.json',
       'README.md',
-      'LICENSE'
+      'LICENSE',
+      'LICENSE-MIT',
+      'COMMERCIAL-LICENSING.md'
     ])
       await copyFile(path.join(source, file), path.join(app, file));
     await cp(path.join(source, 'dist', 'src'), path.join(app, 'dist', 'src'), {

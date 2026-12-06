@@ -2,6 +2,15 @@
 
 Toolip welcomes focused bug fixes, security-rule improvements, provider integrations, performance work, documentation corrections, and tests that strengthen observable guarantees.
 
+## Contribution licensing
+
+Contribute only material you are authorized to license. The v3.2.1 source is
+subject to the repository's PolyForm Noncommercial license. Before accepting
+contributions for separate commercial licensing, maintainers must obtain
+appropriate written rights from the contributor or confirm existing rights.
+Do not assume a pull request or a sign-off transfers copyright or permits
+commercial relicensing. Preserve third-party copyright and license notices.
+
 ## Development setup
 
 Toolip supports patched Node.js 22 (>=22.23.4) and 24 (>=24.22.1, 24.22.2+ recommended); the floors live in `security/runtime-floors.json`.

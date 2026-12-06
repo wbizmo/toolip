@@ -54,3 +54,7 @@ published Homebrew formula, OCI image or Windows installer is claimed.
   a read-only repository mount at /workspace, and a bounded writable tmpfs
   at /tmp. A fixture amd64 OCI archive built with BuildKit; multiarchitecture
   execution, signed release attestations and SBOM review are release gates.
+
+## Distribution license
+
+The v3.2.1 templates describe PolyForm Noncommercial 1.0.0. Use these templates only for the authorized v3.2.1 release; reproduce earlier MIT distributions from their original release source and metadata. Portable bundles include the applicable Toolip license and historical MIT notice; the bundled Node runtime retains its own license. See the [commercial licensing guide](../COMMERCIAL-LICENSING.md).

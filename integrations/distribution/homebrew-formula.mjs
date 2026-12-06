@@ -49,7 +49,7 @@ export function renderFormula(version, assets) {
     '  desc "Local developer security and dependency scanner"',
     '  homepage "https://github.com/wbizmo/toolip"',
     '  version "' + version + '"',
-    '  license "MIT"',
+    '  license "PolyForm-Noncommercial-1.0.0"',
     '  on_macos do',
     '    on_intel do',
     block('darwin-x64', 6),

@@ -152,3 +152,7 @@ coalescing and a bounded redelivery ledger. These controls require deployment
 qualification, including migration of existing state. Hosted onboarding is not
 open to arbitrary repositories. GitHub does not automatically retry failed
 webhook deliveries; operators explicitly redeliver after recovery.
+
+## Licensing
+
+Toolip v3.2.1 is source-available under PolyForm Noncommercial 1.0.0. Commercial operation outside its permitted purposes requires separate written permission. Hosted pilot access and licensing are separate; the license does not confer access to the hosted service. See [commercial licensing](../COMMERCIAL-LICENSING.md).

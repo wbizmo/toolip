@@ -3,7 +3,7 @@
 [![GitHub release](https://img.shields.io/github/v/release/wbizmo/toolip?display_name=tag)](https://github.com/wbizmo/toolip/releases)
 [![npm version](https://img.shields.io/npm/v/toolip?logo=npm&logoColor=white)](https://www.npmjs.com/package/toolip)
 [![Node.js](https://img.shields.io/badge/Node.js-22%20%7C%2024-339933?logo=node.js&logoColor=white)](docs/RUNTIME-AND-DEPENDENCY-SECURITY.md)
-[![License: MIT](https://img.shields.io/github/license/wbizmo/toolip?label=license)](LICENSE)
+[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
 
 Local-first security for software projects. Toolip analyzes source code, exact dependency inventories, secrets, Git history, supply-chain risks and security policy from the terminal, editor or CI pipeline.
 
@@ -63,4 +63,4 @@ Source scans and graph-only measurements are different workloads. The [benchmark
 
 [CLI reference](docs/CLI-REFERENCE.md) · [Architecture](docs/ARCHITECTURE.md) · [Configuration](docs/CONFIGURATION.md) · [Policy](docs/POLICY-AS-CODE.md) · [Offline advisories](docs/ADVISORY-SNAPSHOTS.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-Toolip is open source under the [MIT license](LICENSE).
+Toolip v3.2.1 is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use outside its permitted purposes requires a [commercial license](COMMERCIAL-LICENSING.md). Previously granted MIT rights remain unchanged. Developed by Ashibuogwu Williams and maintained by Zivora Labs, a brand of Zivora Logic Ventures.

@@ -4,7 +4,7 @@
   "description": "Local, document-scoped Toolip AST security diagnostics",
   "version": "0.1.0",
   "publisher": "wbizmo",
-  "license": "MIT",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "engines": {
     "vscode": "^1.95.0"
   },
