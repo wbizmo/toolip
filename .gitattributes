@@ -1,3 +1,5 @@
+# Preserve LF for text across platforms; Git auto-detects binary files.
+* text=auto eol=lf
 *.ts text eol=lf
 *.mjs text eol=lf
 *.json text eol=lf
