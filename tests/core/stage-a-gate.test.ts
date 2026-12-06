@@ -824,6 +824,48 @@ describe('trusted Stage A Git-object scanner', () => {
     );
   });
 
+  it('recognizes only the reviewed PolyForm license bytes without suppressing executable lookalikes', async () => {
+    const license = await readFile(
+      new URL('../../LICENSE', import.meta.url),
+      'utf8'
+    );
+    const paths = [
+      'LICENSE',
+      'integrations/vscode/LICENSE',
+      'integrations/jetbrains/src/main/resources/META-INF/LICENSE'
+    ];
+    for (const name of paths) {
+      const reasons: string[] = [];
+      expect(scanText(name, license, reasons)).toEqual([]);
+      expect(reasons).toEqual([]);
+
+      const changedReasons: string[] = [];
+      scanText(name, license + '\n', changedReasons);
+      expect(changedReasons).toContain('unsupported-toolchain-execution:' + name);
+
+      const executableReasons: string[] = [];
+      scanText(
+        name,
+        fixtureSource('#!/bin/sh\n', 'car', 'go build\n'),
+        executableReasons
+      );
+      expect(executableReasons).toContain(
+        'unsupported-toolchain-execution:' + name
+      );
+    }
+
+    const unreviewedPathReasons: string[] = [];
+    scanText('loader', license, unreviewedPathReasons);
+    expect(unreviewedPathReasons).toContain(
+      'unsupported-toolchain-execution:loader'
+    );
+
+    const fixture = await repo({ LICENSE: license, 'README.md': 'docs\n' });
+    expect(
+      scanGitTree(fixture.root, fixture.sha, { changedPaths: ['README.md'] })
+    ).toMatchObject({ status: 'approved', incompleteReasons: [], findings: [] });
+  });
+
   it('checks shebang commands without treating JavaScript identifiers as shell commands', () => {
     const identifierReasons: string[] = [];
     scanText(

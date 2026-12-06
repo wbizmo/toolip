@@ -76,4 +76,23 @@ describe('protected Stage A npm configuration coverage', () => {
     );
   });
 
+
+  it('trusts only the exact reviewed packed-tarball verifier profile', () => {
+    const sourcePath = 'scripts/verify-tarball.mjs';
+    const source = readFileSync(sourcePath, 'utf8');
+    const reasons: string[] = [];
+    scanText(sourcePath, source, reasons);
+    expect(reasons).not.toContain(
+      'unresolved-child-process-execution:' + sourcePath
+    );
+
+    const tampered = source.replace('timeout: 180_000,', 'timeout: 181_000,');
+    expect(tampered).not.toBe(source);
+    const tamperedReasons: string[] = [];
+    scanText(sourcePath, tampered, tamperedReasons);
+    expect(tamperedReasons).toContain(
+      'unresolved-child-process-execution:' + sourcePath
+    );
+  });
+
 });

@@ -676,11 +676,11 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
     'scripts/benchmark-dependency-graph.ts':
       'bb49c8e74b9f1c67b5a4d140334ee0139dc17431',
     'scripts/verify-package.mjs': '7f5e2fe2f8536060c3b0edce0e2d514717742776',
-    'scripts/verify-tarball.mjs': 'ad89217be6a7564112f462521df945c5c9d0098d',
+    'scripts/verify-tarball.mjs': '18dd66ebc2571533554a2d6ad35949fde39a1e6d',
     'src/core/github/remote-audit.ts':
       '645b116b56a6bd0c90fc869f1de84ae5ec4f2a94',
     'tests/core/stage-a-gate.test.ts':
-      'b3f2d804c0dc838cae407dcace004b0ebf3af4d7',
+      '3bba2322f7a396683cd9db9a64ae3877f0195999',
     'tests/regressions/lockfile-gate.test.ts':
       'e491952e92f084b89503fe2aae90b16f769f11bc'
   };
@@ -739,7 +739,7 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /await rm\(prefix,/u
     ];
     return (
-      expectedBlob[sourcePath] === 'ad89217be6a7564112f462521df945c5c9d0098d' &&
+      expectedBlob[sourcePath] === '18dd66ebc2571533554a2d6ad35949fde39a1e6d' &&
       calls.length === 2 &&
       calls.every(
         (call) =>
@@ -942,7 +942,7 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       /'-c',\s*'core\.hooksPath=\/dev\/null'/u
     ];
     return (
-      expectedBlob[sourcePath] === 'b3f2d804c0dc838cae407dcace004b0ebf3af4d7' &&
+      expectedBlob[sourcePath] === '3bba2322f7a396683cd9db9a64ae3877f0195999' &&
       calls.length === 33 &&
       calls.every(
         (call) =>
@@ -6192,6 +6192,20 @@ function traceChangedEntrypoints(
   };
 }
 
+// The exact reviewed PolyForm legal text contains prose that matches the
+// extensionless-file toolchain heuristic. Suppress only that one heuristic
+// for these canonical copies, never by filename alone. All other checks and
+// execution-reference tracing remain active; edited bytes require review.
+function isReviewedCanonicalLicense(name, text) {
+  return (
+    (name === 'LICENSE' ||
+      name === 'integrations/vscode/LICENSE' ||
+      name === 'integrations/jetbrains/src/main/resources/META-INF/LICENSE') &&
+    createHash('sha256').update(text, 'utf8').digest('hex') ===
+      'a540d4d4078b7bbbcc015a622e0f3df82798a90e993a672f9c894e26d786ce0a'
+  );
+}
+
 export function scanText(name, text, incompleteReasons = []) {
   const findings = [];
   const dependencyArtifact = name.startsWith('artifact:node_modules/');
@@ -6444,7 +6458,10 @@ export function scanText(name, text, incompleteReasons = []) {
       incompleteReasons.push(`unverified-npm-resolution:${name}`);
     if (hasDynamicShellCommandResolution(text))
       incompleteReasons.push(`dynamic-command-resolution:${name}`);
-    if (hasUnsupportedToolchainExecution(text))
+    if (
+      hasUnsupportedToolchainExecution(text) &&
+      !isReviewedCanonicalLicense(name, text)
+    )
       incompleteReasons.push(`unsupported-toolchain-execution:${name}`);
   }
   const scanContent = executableText
