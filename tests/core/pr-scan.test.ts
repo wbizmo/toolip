@@ -838,7 +838,9 @@ describe('pull request changed-file security scan', () => {
     execFileSync('git', ['init', '-q', root]);
     git(root, 'config', 'user.name', 'Toolip Test');
     git(root, 'config', 'user.email', 'test@example.invalid');
-    const writeGraph = async (includeVulnerablePackage: boolean): Promise<string> => {
+    const writeGraph = async (
+      includeVulnerablePackage: boolean
+    ): Promise<string> => {
       const packages: Record<string, unknown> = {
         '': {
           name: 'fixture',
@@ -850,22 +852,26 @@ describe('pull request changed-file security scan', () => {
         packages['node_modules/minimist'] = {
           name: 'minimist',
           version: '1.2.5',
-          resolved:
-            'https://registry.npmjs.org/minimist/-/minimist-1.2.5.tgz'
+          resolved: 'https://registry.npmjs.org/minimist/-/minimist-1.2.5.tgz'
         };
       await writeFile(
         path.join(root, 'package.json'),
-        JSON.stringify({
-          name: 'fixture',
-          version: '1.0.0',
-          dependencies: includeVulnerablePackage ? { minimist: '1.2.5' } : {}
-        }, null, 2) + '\n'
+        JSON.stringify(
+          {
+            name: 'fixture',
+            version: '1.0.0',
+            dependencies: includeVulnerablePackage ? { minimist: '1.2.5' } : {}
+          },
+          null,
+          2
+        ) + '\n'
       );
-      const lockfile = JSON.stringify(
-        { name: 'fixture', version: '1.0.0', lockfileVersion: 3, packages },
-        null,
-        2
-      ) + '\n';
+      const lockfile =
+        JSON.stringify(
+          { name: 'fixture', version: '1.0.0', lockfileVersion: 3, packages },
+          null,
+          2
+        ) + '\n';
       await writeFile(path.join(root, 'package-lock.json'), lockfile);
       return lockfile;
     };
@@ -885,23 +891,32 @@ describe('pull request changed-file security scan', () => {
             query,
             vulnerabilities:
               query.version === '1.2.5'
-                ? [{
-                    id: 'GHSA-xvch-5gv4-984h',
-                    aliases: ['CVE-2021-44906'],
-                    affected: [{
-                      package: { ecosystem: 'npm', name: 'minimist' },
-                      ranges: [{ events: [{ introduced: '0' }, { fixed: '1.2.6' }] }]
-                    }],
-                    database_specific: { severity: 'CRITICAL' }
-                  }]
+                ? [
+                    {
+                      id: 'GHSA-xvch-5gv4-984h',
+                      aliases: ['CVE-2021-44906'],
+                      affected: [
+                        {
+                          package: { ecosystem: 'npm', name: 'minimist' },
+                          ranges: [
+                            {
+                              events: [{ introduced: '0' }, { fixed: '1.2.6' }]
+                            }
+                          ]
+                        }
+                      ],
+                      database_specific: { severity: 'CRITICAL' }
+                    }
+                  ]
                 : []
           }));
         }
       }
     });
-    const versionLine = lockfile
-      .split('\n')
-      .findIndex((line) => line.includes('"version": "1.2.5"')) + 1;
+    const versionLine =
+      lockfile
+        .split('\n')
+        .findIndex((line) => line.includes('"version": "1.2.5"')) + 1;
     expect(result.analysisState).toBe('failed');
     expect(result.dependencyImpact?.introducedAdvisories).toEqual([
       expect.objectContaining({
