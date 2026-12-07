@@ -1310,7 +1310,7 @@ export async function scanPullRequestDiff(
     const lockfileChanges = changes.filter(
       (change) =>
         change.newOid &&
-        /(?:^|\\/)(?:package-lock\\.json|npm-shrinkwrap\\.json)$/iu.test(
+        /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json)$/iu.test(
           change.newPath
         )
     );
@@ -1453,16 +1453,16 @@ function findNpmPackageLockVersionLine(
   )
     return undefined;
   let before = keyStart - 1;
-  while (before >= 0 && /\\s/u.test(text[before] ?? '')) before--;
+  while (before >= 0 && /\s/u.test(text[before] ?? '')) before--;
   let afterKey = keyStart + encodedPath.length;
-  while (afterKey < text.length && /\\s/u.test(text[afterKey] ?? '')) afterKey++;
+  while (afterKey < text.length && /\s/u.test(text[afterKey] ?? '')) afterKey++;
   if (
     !['{', ','].includes(text[before] ?? '') ||
     text[afterKey] !== ':'
   )
     return undefined;
   afterKey++;
-  while (afterKey < text.length && /\\s/u.test(text[afterKey] ?? '')) afterKey++;
+  while (afterKey < text.length && /\s/u.test(text[afterKey] ?? '')) afterKey++;
   const objectStart = afterKey;
   if (text[objectStart] !== '{') return undefined;
 
@@ -1474,7 +1474,7 @@ function findNpmPackageLockVersionLine(
     const char = text[index] ?? '';
     if (inString) {
       if (escaped) escaped = false;
-      else if (char === '\\\\') escaped = true;
+      else if (char === '\\') escaped = true;
       else if (char === '"') inString = false;
       continue;
     }
@@ -1491,7 +1491,7 @@ function findNpmPackageLockVersionLine(
   if (objectEnd < 0) return undefined;
   const objectText = text.slice(objectStart, objectEnd);
   const versionProperties = [
-    ...objectText.matchAll(/"version"\\s*:\\s*"([^"\\\\]*)"/gu)
+    ...objectText.matchAll(/"version"\s*:\s*"([^"\\]*)"/gu)
   ];
   if (
     versionProperties.length !== 1 ||
@@ -1500,7 +1500,7 @@ function findNpmPackageLockVersionLine(
   )
     return undefined;
   const tokenOffset = objectStart + versionProperties[0].index;
-  return text.slice(0, tokenOffset).split('\\n').length;
+  return text.slice(0, tokenOffset).split('\n').length;
 }
 
 /** O(log H) lookup over the sorted zero-context hunk ranges for one path. */
