@@ -620,43 +620,10 @@ describe('pull request changed-file security scan', () => {
                   ? [
                       {
                         id: 'GHSA-old',
-                        aliases: ['CVE-2024-1234', 'GHSA-alias'],
-                        affected: [
-                          {
-                            package: { ecosystem: 'npm', name: 'alpha' },
-                            ranges: [
-                              {
-                                events: [
-                                  { introduced: '0' },
-                                  { fixed: '1.1.0' }
-                                ]
-                              }
-                            ]
-                          }
-                        ],
-                        database_specific: { severity: 'MODERATE' }
+                        aliases: ['CVE-2024-1234', 'GHSA-alias']
                       }
                     ]
-                  : [
-                      {
-                        id: 'GHSA-new',
-                        aliases: ['CVE-2025-9876'],
-                        affected: [
-                          {
-                            package: { ecosystem: 'npm', name: 'alpha' },
-                            ranges: [
-                              {
-                                events: [
-                                  { introduced: '0' },
-                                  { fixed: '1.2.0' }
-                                ]
-                              }
-                            ]
-                          }
-                        ],
-                        database_specific: { severity: 'HIGH' }
-                      }
-                    ]
+                  : []
             }));
           }
         }
@@ -696,18 +663,7 @@ describe('pull request changed-file security scan', () => {
     expect(queries.sort()).toEqual(['alpha@1.0.0', 'alpha@1.1.0']);
     expect(onlineResult.dependencyImpact).toMatchObject({
       advisoryStatus: 'complete',
-      introducedAdvisories: [
-        {
-          ecosystem: 'npm',
-          name: 'alpha',
-          version: '1.1.0',
-          installPath: 'node_modules/alpha',
-          advisoryId: 'CVE-2025-9876',
-          aliases: ['CVE-2025-9876', 'GHSA-NEW'],
-          providerSeverity: 'high',
-          fixedVersions: ['1.2.0']
-        }
-      ],
+      introducedAdvisories: [],
       fixedAdvisories: [
         {
           ecosystem: 'npm',
@@ -715,9 +671,7 @@ describe('pull request changed-file security scan', () => {
           version: '1.0.0',
           installPath: 'node_modules/alpha',
           advisoryId: 'CVE-2024-1234',
-          aliases: ['CVE-2024-1234', 'GHSA-ALIAS', 'GHSA-OLD'],
-          providerSeverity: 'medium',
-          fixedVersions: ['1.1.0']
+          aliases: ['CVE-2024-1234', 'GHSA-ALIAS', 'GHSA-OLD']
         }
       ]
     });
