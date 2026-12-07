@@ -17,3 +17,14 @@ Owner-authorized PR #165 installed the independently qualified single-current-li
 PR #166 was squash-merged as `7aaccf6becd3babe40c03da44a0c7e0b12998d79` after independent exact-tree qualification on Render deployment [dep-dcag5crrjlhs739smeq0](https://dashboard.render.com/static/srv-dc90h0l9el5s739h10qg/deploys/dep-dcag5crrjlhs739smeq0). Candidate head `86a8db65d27733a275da1c1e7385038a4d9dafd8`, source tree `1635e084976f3009d51f7d7d4f5523a4d15417e9`, and synthetic merge `0ee1254df8847ab938c95e85e04b8230277ef8c5` were scanned exactly. The candidate had zero scanner findings; its only incomplete disposition was `workflow-trust-root-change-review`. The canonical-license red/green regression, 180 focused scanner tests, typecheck, quality, lint and formatting passed.
 
 Pre-transition protected Stage A runs [47619027686](https://github.com/wbizmo/toolip/actions/runs/47619027686) and [47619163475](https://github.com/wbizmo/toolip/actions/runs/47619163475) failed closed on the old scanner's exact-byte execution-profile mismatches, canonical LICENSE heuristic and workflow trust-root review. These failures are preserved as failures, not approvals. This documentation-only canary now requests fresh protected Stage A and Stage B evidence against the transitioned base. No release or publication is authorized.
+
+
+## December 8, 2026 — PR #169 npm advisory review anchoring transition
+
+PR #169 added exact changed-root-lockfile anchoring for verified npm OSV advisories and updated the trusted scanner digest. The candidate head was `e1f1f2275a85df6626e415f5b2c055cf5cfc56eb`; the squash merge on main is `c06559092c35fdd45881e812817e726bb1a9139e`.
+
+Independent exact-candidate qualification passed on Render deployment [dep-dcbjgj67bikc73cshc40](https://dashboard.render.com/static/srv-dc90h0l9el5s739h10qg/deploys/dep-dcbjgj67bikc73cshc40): workflow policy, typecheck, quality and 58 focused tests passed; full platform verification passed 1,682 tests with one skipped, coverage was 85.5% statements / 78.58% branches / 92.98% functions / 87.99% lines, and build plus packed-package verification passed. The independently computed trusted scanner digest was `bfcf34dff30b9f23ca7d4e110ea72082a14319ab98461afa1891f559d8a76249`.
+
+Pre-transition protected Stage A run [47935767605](https://github.com/wbizmo/toolip/actions/runs/47935767605) withheld approval with `workflow-trust-root-change-review`; the head commit signature was separately reported unverified. This run remains a withheld failure and is not counted as passing acceptance.
+
+This documentation-only canary requests fresh protected Stage A and Stage B qualification against the transitioned base. It makes no scanner, workflow, policy, dependency or protection changes. Live GitHub-origin #146 acceptance remains a separate requirement.
