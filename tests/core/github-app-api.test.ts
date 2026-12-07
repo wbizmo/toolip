@@ -575,6 +575,12 @@ describe('opt-in GitHub App review publisher', () => {
                 user: { login: 'toolip-security[bot]', type: 'Bot' },
                 body: 'old ' + marker,
                 path: 'src/a.ts'
+              },
+              {
+                id: 23,
+                user: { login: 'toolip-security[bot]', type: 'Bot' },
+                body: 'stale <!-- toolip-finding:v2:' + 'e'.repeat(64) + ' -->',
+                path: 'src/old.ts'
               }
             ],
             200
@@ -606,20 +612,33 @@ describe('opt-in GitHub App review publisher', () => {
               side: 'RIGHT',
               body: 'safe finding ' + marker
             }
-          ]
+          ],
+          reconcileAbsent: true,
+          activeFindingKeys: ['f'.repeat(64)]
         },
         async () => true
       )
     ).toBe('published');
     const patches = requests.filter((r) => r.init.method === 'PATCH');
-    expect(patches).toHaveLength(1);
-    expect(patches[0]?.url).toBe(
-      'https://api.github.com/repos/acme/service/pulls/comments/22'
-    );
+    expect(patches).toHaveLength(2);
+    expect(patches.map((r) => r.url)).toEqual([
+      'https://api.github.com/repos/acme/service/pulls/comments/22',
+      'https://api.github.com/repos/acme/service/pulls/comments/23'
+    ]);
     expect(JSON.parse(String(patches[0]?.init.body)).body).toContain(
       'Current reviewed head'
     );
-    expect(JSON.parse(String(requests.at(-1)?.init.body)).comments).toEqual([]);
+    expect(JSON.parse(String(patches[1]?.init.body)).body).toContain(
+      'complete current PR diff'
+    );
+    expect(JSON.parse(String(patches[1]?.init.body)).body).toContain(
+      '<!-- toolip-resolved-at:'
+    );
+    const published = JSON.parse(String(requests.at(-1)?.init.body));
+    expect(published.comments).toEqual([]);
+    expect(published).not.toHaveProperty('reconcileAbsent');
+    expect(published).not.toHaveProperty('activeFindingKeys');
+    expect(published.body).toContain('Newly resolved absent App-owned threads: 1');
     expect(requests.some((r) => r.url.endsWith('/comments/21'))).toBe(false);
   });
   it('rejects unopted or stale PR and does not claim or post', async () => {
