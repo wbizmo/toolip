@@ -63,6 +63,7 @@ export type SafeInlineReviewComment = Readonly<{
   ruleId: string;
   severity: FindingSeverity;
   body: string;
+  kind?: 'source' | 'dependency-advisory';
 }>;
 
 export type PrScanResult = Readonly<{
@@ -1263,6 +1264,7 @@ export async function scanPullRequestDiff(
         line: line ?? 0,
         ruleId,
         severity: finding.severity,
+        kind: 'source',
         // Never interpolate source text, excerpts, evidence or provider detail.
         body: `Toolip reports a ${finding.severity} security finding on this changed line. See the SARIF report for details; source evidence is intentionally omitted.`
       })
@@ -1304,6 +1306,83 @@ export async function scanPullRequestDiff(
       };
     }
   }
+  if (dependencyImpact?.advisoryStatus === 'complete') {
+    const lockfileChanges = changes.filter(
+      (change) => change.newOid && change.newPath === 'package-lock.json'
+    );
+    const lockfileIndices: Array<{
+      path: string;
+      versionLines: ReadonlyMap<string, number>;
+    }> = [];
+    if (lockfileChanges.length <= maxDependencyInputs) {
+      for (const change of lockfileChanges) {
+        const content = decode(change.newOid);
+        if (content === undefined) continue;
+        lockfileIndices.push({
+          path: change.newPath,
+          versionLines: indexNpmPackageLockVersionLines(content)
+        });
+      }
+    }
+    for (const advisory of dependencyImpact.introducedAdvisories) {
+      if (
+        advisory.ecosystem !== 'npm' ||
+        !/^[A-Za-z0-9@_./+:-]{1,160}$/u.test(advisory.name) ||
+        !/^[A-Za-z0-9_.+:-]{1,80}$/u.test(advisory.version) ||
+        !/^[A-Za-z0-9_.:-]{1,128}$/u.test(advisory.advisoryId) ||
+        !/^[A-Za-z0-9@_./+:-]{1,512}$/u.test(advisory.installPath) ||
+        advisory.installPath.split('/').includes('..') ||
+        advisory.fixedVersions.some(
+          (version) => !/^[A-Za-z0-9_.+:-]{1,80}$/u.test(version)
+        )
+      )
+        continue;
+      const anchorKey = advisory.installPath + '\0' + advisory.version;
+      const anchors = lockfileIndices.flatMap((lockfile) => {
+        const line = lockfile.versionLines.get(anchorKey);
+        return line !== undefined &&
+          lineIsChanged(changedLineRanges[lockfile.path] ?? [], line)
+          ? [{ path: lockfile.path, line }]
+          : [];
+      });
+      // Multiple lockfiles or duplicate package paths are ambiguous. Keep the
+      // advisory in the review summary instead of guessing an anchor.
+      if (anchors.length !== 1) continue;
+      eligibleInlineReviewComments++;
+      if (inlineReviewComments.length >= maxInlineReviewComments) continue;
+      const anchor = anchors[0];
+      if (!anchor) continue;
+      const severity = advisory.providerSeverity ?? 'info';
+      const fixed = advisory.fixedVersions.length
+        ? advisory.fixedVersions.join(', ')
+        : 'none supplied';
+      inlineReviewComments.push(
+        Object.freeze({
+          path: anchor.path,
+          line: anchor.line,
+          ruleId: 'TOOLIP-OSV-' + advisory.advisoryId.toUpperCase(),
+          severity,
+          kind: 'dependency-advisory',
+          body:
+            'Toolip: ' +
+            severity +
+            ' vulnerable dependency ' +
+            advisory.name +
+            '@' +
+            advisory.version +
+            ' (' +
+            advisory.ecosystem +
+            ') at ' +
+            advisory.installPath +
+            '. OSV advisory ' +
+            advisory.advisoryId +
+            '; verified fixed version(s): ' +
+            fixed +
+            '. Reachability is unknown; dependency analysis is incomplete.'
+        })
+      );
+    }
+  }
   if (dependencyImpact?.state === 'incomplete')
     reasons.add('dependency-impact-comparison-incomplete');
   if (dependencyImpact?.advisoryStatus === 'not-recomputed')
@@ -1329,6 +1408,204 @@ export async function scanPullRequestDiff(
     analysisState: reasons.size > 0 ? 'failed' : 'partial',
     reasons: Object.freeze([...reasons].sort())
   });
+}
+
+function readJsonStringToken(
+  text: string,
+  start: number
+): { value: string; end: number } | undefined {
+  if (text[start] !== '"') return undefined;
+  let escaped = false;
+  for (let index = start + 1; index < text.length; index++) {
+    const char = text[index] ?? '';
+    if (escaped) escaped = false;
+    else if (char === '\\') escaped = true;
+    else if (char === '"') {
+      try {
+        const value: unknown = JSON.parse(text.slice(start, index + 1));
+        return typeof value === 'string'
+          ? { value, end: index + 1 }
+          : undefined;
+      } catch {
+        return undefined;
+      }
+    }
+  }
+  return undefined;
+}
+
+function skipJsonWhitespace(text: string, start: number): number {
+  let index = start;
+  while (index < text.length && /\s/u.test(text[index] ?? '')) index++;
+  return index;
+}
+
+/** Skip one syntactically valid JSON value in O(value bytes). */
+function skipJsonValue(text: string, start: number): number {
+  const first = text[start];
+  if (first === '"') return readJsonStringToken(text, start)?.end ?? -1;
+  if (first !== '{' && first !== '[') {
+    let index = start;
+    while (index < text.length && !/[\s,}\]]/u.test(text[index] ?? '')) index++;
+    return index;
+  }
+  const closers: string[] = [];
+  let inString = false;
+  let escaped = false;
+  for (let index = start; index < text.length; index++) {
+    const char = text[index] ?? '';
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === '{') closers.push('}');
+    else if (char === '[') closers.push(']');
+    else if (char === '}' || char === ']') {
+      if (closers.pop() !== char) return -1;
+      if (closers.length === 0) return index + 1;
+    }
+  }
+  return -1;
+}
+
+function forEachJsonObjectProperty(
+  text: string,
+  start: number,
+  visit: (key: string, valueStart: number) => void
+): boolean {
+  if (text[start] !== '{') return false;
+  let cursor = start + 1;
+  while (cursor < text.length) {
+    cursor = skipJsonWhitespace(text, cursor);
+    if (text[cursor] === '}') return true;
+    const property = readJsonStringToken(text, cursor);
+    if (!property) return false;
+    cursor = skipJsonWhitespace(text, property.end);
+    if (text[cursor] !== ':') return false;
+    const valueStart = skipJsonWhitespace(text, cursor + 1);
+    const valueEnd = skipJsonValue(text, valueStart);
+    if (valueEnd <= valueStart) return false;
+    visit(property.value, valueStart);
+    cursor = skipJsonWhitespace(text, valueEnd);
+    if (text[cursor] === ',') cursor++;
+    else if (text[cursor] === '}') return true;
+    else return false;
+  }
+  return false;
+}
+
+/**
+ * Index exact package-lock package versions in one bounded JSON pass. Parsing
+ * plus token traversal is O(B); subsequent advisory lookups are O(1), avoiding
+ * rescanning a multi-megabyte lockfile once per advisory.
+ */
+function indexNpmPackageLockVersionLines(
+  text: string
+): ReadonlyMap<string, number> {
+  let document: unknown;
+  try {
+    document = JSON.parse(text);
+  } catch {
+    return new Map();
+  }
+  if (
+    !document ||
+    typeof document !== 'object' ||
+    Array.isArray(document) ||
+    !('packages' in document)
+  )
+    return new Map();
+  const parsedPackages = document.packages;
+  if (
+    !parsedPackages ||
+    typeof parsedPackages !== 'object' ||
+    Array.isArray(parsedPackages)
+  )
+    return new Map();
+
+  let packageObjectStart = -1;
+  let packagesPropertyCount = 0;
+  const rootObjectStart = skipJsonWhitespace(text, 0);
+  if (
+    !forEachJsonObjectProperty(text, rootObjectStart, (key, valueStart) => {
+      if (key === 'packages') {
+        packagesPropertyCount++;
+        packageObjectStart = valueStart;
+      }
+    }) ||
+    packagesPropertyCount !== 1 ||
+    packageObjectStart < 0
+  )
+    return new Map();
+
+  const records: Array<{ path: string; version: string; offset: number }> = [];
+  const pathCounts = new Map<string, number>();
+  const parsedPackageMap = parsedPackages as Record<string, unknown>;
+  const packagesValid = forEachJsonObjectProperty(
+    text,
+    packageObjectStart,
+    (installPath, valueStart) => {
+      pathCounts.set(installPath, (pathCounts.get(installPath) ?? 0) + 1);
+      if (
+        text[valueStart] !== '{' ||
+        !Object.hasOwn(parsedPackageMap, installPath)
+      )
+        return;
+      const entry = parsedPackageMap[installPath];
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
+      let versionCount = 0;
+      let versionValue: string | undefined;
+      let versionOffset = -1;
+      const entryValid = forEachJsonObjectProperty(
+        text,
+        valueStart,
+        (key, propertyValueStart) => {
+          if (key !== 'version') return;
+          versionCount++;
+          const token = readJsonStringToken(text, propertyValueStart);
+          if (token) {
+            versionValue = token.value;
+            versionOffset = propertyValueStart;
+          }
+        }
+      );
+      if (
+        entryValid &&
+        versionCount === 1 &&
+        versionOffset >= 0 &&
+        versionValue !== undefined &&
+        'version' in entry &&
+        entry.version === versionValue
+      )
+        records.push({
+          path: installPath,
+          version: versionValue,
+          offset: versionOffset
+        });
+    }
+  );
+  if (!packagesValid) return new Map();
+
+  const lines = new Map<string, number>();
+  let cursor = 0;
+  let line = 1;
+  for (const record of records) {
+    while (cursor < record.offset) {
+      if (text[cursor] === '\n') line++;
+      cursor++;
+    }
+    if (pathCounts.get(record.path) !== 1) continue;
+    const key = record.path + '\0' + record.version;
+    if (lines.has(key)) {
+      lines.delete(key);
+      continue;
+    }
+    lines.set(key, line);
+  }
+  return lines;
 }
 
 /** O(log H) lookup over the sorted zero-context hunk ranges for one path. */

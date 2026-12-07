@@ -36,10 +36,21 @@ export function buildPullRequestReview(
   const comments: PullRequestReview['comments'] = [];
   const seen = new Set<string>();
   for (const finding of scan.inlineReviewComments) {
-    const { path, line, ruleId, severity } = finding;
+    const { path, line, ruleId, severity, kind, body } = finding;
     if (comments.length >= 25) break;
+    const dependencyBody = body.match(
+      /^Toolip: (critical|high|medium|low|info) vulnerable dependency ([A-Za-z0-9@_./+:-]{1,160})@([A-Za-z0-9_.+:-]{1,80}) \(npm\) at ([A-Za-z0-9@_./+:-]{1,512})\. OSV advisory ([A-Za-z0-9_.:-]{1,128}); verified fixed version\(s\): (?:[A-Za-z0-9_.+:-]{1,80}(?:, [A-Za-z0-9_.+:-]{1,80})*|none supplied)\. Reachability is unknown; dependency analysis is incomplete\.$/u
+    );
+    const safeDependencyBody =
+      kind !== 'dependency-advisory' ||
+      (Boolean(dependencyBody) &&
+        body.length <= 1_200 &&
+        redactSensitiveText(body) === body &&
+        ruleId === 'TOOLIP-OSV-' + dependencyBody?.[5]?.toUpperCase() &&
+        /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json)$/u.test(path));
     if (
       !safePath(path) ||
+      !safeDependencyBody ||
       !rule.test(ruleId) ||
       redactSensitiveText(ruleId) !== ruleId ||
       !['critical', 'high', 'medium', 'low', 'info'].includes(severity) ||
@@ -53,7 +64,9 @@ export function buildPullRequestReview(
     // No scanner identity distinguishes ambiguous repeated occurrences across revisions.
     // Use the immutable head and exact anchor instead of editing an unrelated old thread.
     const fingerprint = createHash('sha256')
-      .update(JSON.stringify([head, path, line, ruleId, severity]))
+      .update(
+        JSON.stringify([head, path, line, ruleId, severity, kind ?? 'source'])
+      )
       .digest('hex');
     if (seen.has(fingerprint)) continue;
     seen.add(fingerprint);
@@ -62,28 +75,38 @@ export function buildPullRequestReview(
       line,
       side: 'RIGHT',
       body:
-        'Toolip: ' +
-        severity +
-        ' finding ' +
-        ruleId +
-        '. Review the verified changed line and consult the local Toolip report for remediation evidence. ' +
-        (scan.analysisState === 'failed'
-          ? 'This positive changed-line evidence remains valid while overall analysis is incomplete. '
-          : '') +
-        'Reachability and complete policy status are not established by this comment.\n\n<!-- toolip-finding:' +
+        (kind === 'dependency-advisory'
+          ? body +
+            ' This positive lockfile evidence remains valid while the overall scan is incomplete. '
+          : 'Toolip: ' +
+            severity +
+            ' finding ' +
+            ruleId +
+            '. Review the verified changed line and consult the local Toolip report for remediation evidence. ' +
+            (scan.analysisState === 'failed'
+              ? 'This positive changed-line evidence remains valid while overall analysis is incomplete. '
+              : '') +
+            'Reachability and complete policy status are not established by this comment.') +
+        '\n\n<!-- toolip-finding:' +
         fingerprint +
         ' -->'
     });
   }
   const state = scan.analysisState === 'failed' ? 'failed' : 'partial';
-  const omitted = Math.max(
-    0,
-    scan.inlineReviewComments.length - comments.length,
-    scan.introduced.length - comments.length
-  );
+  const advisoryRecords = scan.dependencyImpact?.introducedAdvisories ?? [];
+  const eligibleSourceAnchors = scan.inlineReviewComments.filter(
+    (finding) => finding.kind !== 'dependency-advisory'
+  ).length;
+  const eligibleAdvisoryAnchors = scan.inlineReviewComments.filter(
+    (finding) => finding.kind === 'dependency-advisory'
+  ).length;
+  const omitted =
+    Math.max(0, scan.inlineReviewComments.length - comments.length) +
+    Math.max(0, scan.introduced.length - eligibleSourceAnchors) +
+    Math.max(0, advisoryRecords.length - eligibleAdvisoryAnchors);
   const safeValue = (value: string, pattern: RegExp) =>
     pattern.test(value) && redactSensitiveText(value) === value;
-  const advisoryRecords = scan.dependencyImpact?.introducedAdvisories ?? [];
+
   const advisories = advisoryRecords
     .filter(
       (a) =>
@@ -155,9 +178,9 @@ export function buildPullRequestReview(
       scan.introduced.length +
       '; introduced dependency advisories: ' +
       advisoryRecords.length +
-      '; inline source comments: ' +
+      '; inline comments: ' +
       comments.length +
-      '; source findings without a published anchor: ' +
+      '; findings or advisories without a published anchor: ' +
       omitted +
       '. No whole-project policy pass or resolved finding is asserted. Consult the protected scanner report for dependency, advisory and remediation evidence.' +
       (scan.inlineReviewCommentsTruncated
