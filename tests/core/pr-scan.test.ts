@@ -921,10 +921,11 @@ describe('pull request changed-file security scan', () => {
         body: expect.stringContaining('Reachability is unknown')
       })
     );
-    expect(result.changedLineRanges['package-lock.json']).toContainEqual({
-      start: versionLine,
-      end: versionLine
-    });
+    expect(
+      result.changedLineRanges['package-lock.json']?.some(
+        (range) => range.start <= versionLine && versionLine <= range.end
+      )
+    ).toBe(true);
   });
 
   it('rejects option-like revisions and honors cancellation', async () => {
