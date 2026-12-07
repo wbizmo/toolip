@@ -63,6 +63,8 @@ export type SafeInlineReviewComment = Readonly<{
   ruleId: string;
   severity: FindingSeverity;
   body: string;
+  /** Stable scanner identity used to reconcile this finding across PR heads. */
+  findingId?: string;
 }>;
 
 export type PrScanResult = Readonly<{
@@ -1168,6 +1170,7 @@ export async function scanPullRequestDiff(
         line: line ?? 0,
         ruleId,
         severity: finding.severity,
+        findingId: finding.id,
         // Never interpolate source text, excerpts, evidence or provider detail.
         body: `Toolip reports a ${finding.severity} security finding on this changed line. See the SARIF report for details; source evidence is intentionally omitted.`
       })
