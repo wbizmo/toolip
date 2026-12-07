@@ -1327,7 +1327,8 @@ export async function scanPullRequestDiff(
           versionLines: indexNpmPackageLockVersionLines(content)
         });
       }
-    }    for (const advisory of dependencyImpact.introducedAdvisories) {
+    }
+    for (const advisory of dependencyImpact.introducedAdvisories) {
       if (
         advisory.ecosystem !== 'npm' ||
         !/^[A-Za-z0-9@_./+:-]{1,160}$/u.test(advisory.name) ||
