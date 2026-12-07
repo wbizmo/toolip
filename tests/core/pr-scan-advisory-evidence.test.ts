@@ -83,7 +83,7 @@ import { cleanupRepos, git, makeRepo, write } from '../helpers/git-repo.js';
 afterEach(() => cleanupRepos());
 
 describe('PR npm advisory lockfile anchors', () => {
-  it('anchors an introduced OSV advisory to the exact changed package version', async () => {
+  it('anchors to the whitespace-prefixed root lockfile, not a matching nested lockfile', async () => {
     const root = makeRepo();
     const writeGraph = (includeVulnerablePackage: boolean) => {
       const packages: Record<string, unknown> = {
@@ -124,8 +124,33 @@ describe('PR npm advisory lockfile anchors', () => {
     git(root, 'add', '--all');
     git(root, 'commit', '-qm', 'base without minimist');
     const base = git(root, 'rev-parse', 'HEAD').trim();
-    const lockfile = writeGraph(true);
+    const lockfile = '\n  ' + writeGraph(true);
     write(root, 'package-lock.json', lockfile);
+    write(
+      root,
+      'packages/demo/package-lock.json',
+      JSON.stringify(
+        {
+          name: 'fixture',
+          version: '1.0.0',
+          lockfileVersion: 3,
+          packages: {
+            '': {
+              name: 'fixture',
+              version: '1.0.0',
+              dependencies: { minimist: '1.2.5' }
+            },
+            'node_modules/minimist': {
+              name: 'minimist',
+              version: '1.2.5',
+              resolved: 'https://registry.npmjs.org/minimist/-/minimist-1.2.5.tgz'
+            }
+          }
+        },
+        null,
+        2
+      ) + '\n'
+    );
     git(root, 'add', '--all');
     git(root, 'commit', '-qm', 'introduce vulnerable minimist');
     const head = git(root, 'rev-parse', 'HEAD').trim();
@@ -189,5 +214,9 @@ describe('PR npm advisory lockfile anchors', () => {
         (range) => range.start <= versionLine && versionLine <= range.end
       )
     ).toBe(true);
+    expect(result.inlineReviewComments).toHaveLength(1);
+    expect(result.inlineReviewComments).not.toContainEqual(
+      expect.objectContaining({ path: 'packages/demo/package-lock.json' })
+    );
   });
 });

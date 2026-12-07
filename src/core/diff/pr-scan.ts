@@ -1308,11 +1308,7 @@ export async function scanPullRequestDiff(
   }
   if (dependencyImpact?.advisoryStatus === 'complete') {
     const lockfileChanges = changes.filter(
-      (change) =>
-        change.newOid &&
-        /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json)$/iu.test(
-          change.newPath
-        )
+      (change) => change.newOid && change.newPath === 'package-lock.json'
     );
     const lockfileIndices: Array<{
       path: string;
@@ -1532,8 +1528,9 @@ function indexNpmPackageLockVersionLines(
 
   let packageObjectStart = -1;
   let packagesPropertyCount = 0;
+  const rootObjectStart = skipJsonWhitespace(text, 0);
   if (
-    !forEachJsonObjectProperty(text, 0, (key, valueStart) => {
+    !forEachJsonObjectProperty(text, rootObjectStart, (key, valueStart) => {
       if (key === 'packages') {
         packagesPropertyCount++;
         packageObjectStart = valueStart;
