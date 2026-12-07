@@ -64,7 +64,9 @@ export function buildPullRequestReview(
     // No scanner identity distinguishes ambiguous repeated occurrences across revisions.
     // Use the immutable head and exact anchor instead of editing an unrelated old thread.
     const fingerprint = createHash('sha256')
-      .update(JSON.stringify([head, path, line, ruleId, severity, kind ?? 'source']))
+      .update(
+        JSON.stringify([head, path, line, ruleId, severity, kind ?? 'source'])
+      )
       .digest('hex');
     if (seen.has(fingerprint)) continue;
     seen.add(fingerprint);
