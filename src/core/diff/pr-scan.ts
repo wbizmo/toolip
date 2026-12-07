@@ -1456,10 +1456,7 @@ function findNpmPackageLockVersionLine(
   while (before >= 0 && /\s/u.test(text[before] ?? '')) before--;
   let afterKey = keyStart + encodedPath.length;
   while (afterKey < text.length && /\s/u.test(text[afterKey] ?? '')) afterKey++;
-  if (
-    !['{', ','].includes(text[before] ?? '') ||
-    text[afterKey] !== ':'
-  )
+  if (!['{', ','].includes(text[before] ?? '') || text[afterKey] !== ':')
     return undefined;
   afterKey++;
   while (afterKey < text.length && /\s/u.test(text[afterKey] ?? '')) afterKey++;
