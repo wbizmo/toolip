@@ -329,6 +329,13 @@ export class GitHubAppApiClient {
       signal?.aborted
     )
       throw new Error('github-review-identity-mismatch');
+    if (
+      review.reconcileAbsent === true &&
+      (!Array.isArray(review.activeFindingKeys) ||
+        review.activeFindingKeys.length > 20_000 ||
+        !review.activeFindingKeys.every((key) => /^[a-f0-9]{64}$/u.test(key)))
+    )
+      throw new Error('github-review-reconciliation-metadata-invalid');
     const token = await this.installationToken(
       repository,
       signal,
@@ -395,7 +402,7 @@ export class GitHubAppApiClient {
     )
       throw new Error('github-review-app-identity-invalid');
     const login = app.slug + '[bot]';
-    const marker = /<!-- toolip-finding:([a-f0-9]{64}) -->$/u;
+    const marker = /<!-- toolip-finding:(v2:)?([a-f0-9]{64}) -->$/u;
     const existing = new Map<
       string,
       { id: number; body: string; path: string }
@@ -429,8 +436,11 @@ export class GitHubAppApiClient {
         )
           continue;
         const match = marker.exec(item.body);
-        if (match?.[1] && !existing.has(match[1]))
-          existing.set(match[1], {
+        const identity = match?.[2]
+          ? (match[1] ? 'v2:' : 'legacy:') + match[2]
+          : undefined;
+        if (identity && !existing.has(identity))
+          existing.set(identity, {
             id: item.id as number,
             body: item.body,
             path: item.path
@@ -446,9 +456,12 @@ export class GitHubAppApiClient {
       const pending: PullRequestReview['comments'] = [];
       let reconciled = 0;
       for (const comment of review.comments) {
-        const fingerprint = marker.exec(comment.body)?.[1];
-        if (!fingerprint) throw new Error('github-review-fingerprint-invalid');
-        const prior = existing.get(fingerprint);
+        const match = marker.exec(comment.body);
+        const identity = match?.[2]
+          ? (match[1] ? 'v2:' : 'legacy:') + match[2]
+          : undefined;
+        if (!identity) throw new Error('github-review-fingerprint-invalid');
+        const prior = existing.get(identity);
         if (!prior || prior.path !== comment.path) {
           pending.push(comment);
           continue;
@@ -461,7 +474,7 @@ export class GitHubAppApiClient {
             '; current verified line: ' +
             comment.line +
             '. The original GitHub thread may refer to an earlier revision.\n\n<!-- toolip-finding:' +
-            fingerprint +
+            identity.slice(identity.indexOf(':') + 1) +
             ' -->'
         );
         if (prior.body !== body) {
@@ -487,9 +500,66 @@ export class GitHubAppApiClient {
         }
         reconciled++;
       }
+      let resolved = 0;
+      let resolutionLimitReached = false;
+      if (review.reconcileAbsent === true) {
+        const active = new Set(review.activeFindingKeys ?? []);
+        for (const [identity, prior] of existing) {
+          if (!identity.startsWith('v2:')) continue;
+          const fingerprint = identity.slice(3);
+          if (
+            active.has(fingerprint) ||
+            prior.body.includes('<!-- toolip-resolved-at:')
+          )
+            continue;
+          if (resolved >= 25) {
+            resolutionLimitReached = true;
+            break;
+          }
+          if (!(await current()) || signal?.aborted) return 'stale';
+          const body =
+            'Toolip no longer detects this finding in the complete current PR diff at reviewed head: ' +
+            work.revision +
+            '. This statement covers the PR diff only; it does not assert that the repository is vulnerability-free or that the full policy scan passed.\\n\\n<!-- toolip-resolved-at:' +
+            work.revision +
+            ' -->\\n\\n<!-- toolip-finding:v2:' +
+            fingerprint +
+            ' -->';
+          if (prior.body !== body) {
+            writeAttempted = true;
+            await this.apiRequest(
+              '/repos/' +
+                encodeURIComponent(owner) +
+                '/' +
+                encodeURIComponent(name) +
+                '/pulls/comments/' +
+                prior.id,
+              token,
+              { method: 'PATCH', body: JSON.stringify({ body }) },
+              signal,
+              async (response) => {
+                if (response.status !== 200) {
+                  await response.body?.cancel();
+                  throw new Error('github-review-resolution-failed');
+                }
+                await response.body?.cancel();
+              }
+            );
+          }
+          resolved++;
+        }
+      }
       if (!(await current()) || signal?.aborted) return 'stale';
+      const resolutionSummary =
+        review.reconcileAbsent === true
+          ? ' Newly resolved absent App-owned threads: ' +
+            resolved +
+            '; resolution was limited to complete evidence for the exact current PR diff' +
+            (resolutionLimitReached ? ' and the per-delivery limit of 25.' : '.')
+          : ' Absent findings remain unresolved because the current diff scan did not qualify for complete-scope reconciliation.';
       const publication = {
-        ...review,
+        commit_id: review.commit_id,
+        event: review.event,
         comments: pending,
         body:
           review.body +
@@ -497,7 +567,8 @@ export class GitHubAppApiClient {
           reconciled +
           '; new inline comments: ' +
           pending.length +
-          '. Absent findings remain unresolved unless complete evidence exists.'
+          '.' +
+          resolutionSummary
       };
       writeAttempted = true;
       await this.apiRequest(
