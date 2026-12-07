@@ -833,11 +833,7 @@ describe('pull request changed-file security scan', () => {
   });
 
   it('anchors an introduced OSV advisory to the exact changed npm lockfile version', async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-pr-osv-anchor-'));
-    roots.push(root);
-    execFileSync('git', ['init', '-q', root]);
-    git(root, 'config', 'user.name', 'Toolip Test');
-    git(root, 'config', 'user.email', 'test@example.invalid');
+    const root = await createRepo();
     const writeGraph = async (
       includeVulnerablePackage: boolean
     ): Promise<string> => {
