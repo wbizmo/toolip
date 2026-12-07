@@ -104,7 +104,7 @@ export function buildPullRequestReview(
     Math.max(0, advisoryRecords.length - eligibleAdvisoryAnchors);
   const safeValue = (value: string, pattern: RegExp) =>
     pattern.test(value) && redactSensitiveText(value) === value;
-  const advisoryRecords = scan.dependencyImpact?.introducedAdvisories ?? [];
+
   const advisories = advisoryRecords
     .filter(
       (a) =>
