@@ -832,6 +832,101 @@ describe('pull request changed-file security scan', () => {
     });
   });
 
+  it('anchors an introduced OSV advisory to the exact changed npm lockfile version', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-pr-osv-anchor-'));
+    roots.push(root);
+    execFileSync('git', ['init', '-q', root]);
+    git(root, 'config', 'user.name', 'Toolip Test');
+    git(root, 'config', 'user.email', 'test@example.invalid');
+    const writeGraph = async (includeVulnerablePackage: boolean): Promise<string> => {
+      const packages: Record<string, unknown> = {
+        '': {
+          name: 'fixture',
+          version: '1.0.0',
+          dependencies: includeVulnerablePackage ? { minimist: '1.2.5' } : {}
+        }
+      };
+      if (includeVulnerablePackage)
+        packages['node_modules/minimist'] = {
+          name: 'minimist',
+          version: '1.2.5',
+          resolved:
+            'https://registry.npmjs.org/minimist/-/minimist-1.2.5.tgz'
+        };
+      await writeFile(
+        path.join(root, 'package.json'),
+        JSON.stringify({
+          name: 'fixture',
+          version: '1.0.0',
+          dependencies: includeVulnerablePackage ? { minimist: '1.2.5' } : {}
+        }, null, 2) + '\\n'
+      );
+      const lockfile = JSON.stringify(
+        { name: 'fixture', version: '1.0.0', lockfileVersion: 3, packages },
+        null,
+        2
+      ) + '\\n';
+      await writeFile(path.join(root, 'package-lock.json'), lockfile);
+      return lockfile;
+    };
+    await writeGraph(false);
+    git(root, 'add', '--all');
+    git(root, 'commit', '-qm', 'base without minimist');
+    const base = git(root, 'rev-parse', 'HEAD');
+    const lockfile = await writeGraph(true);
+    git(root, 'add', '--all');
+    git(root, 'commit', '-qm', 'introduce vulnerable minimist');
+    const head = git(root, 'rev-parse', 'HEAD');
+    const result = await scanPullRequestDiff(root, base, head, undefined, {
+      onlineAdvisories: true,
+      advisoryClient: {
+        async queryBatch(queries) {
+          return queries.map((query) => ({
+            query,
+            vulnerabilities:
+              query.version === '1.2.5'
+                ? [{
+                    id: 'GHSA-xvch-5gv4-984h',
+                    aliases: ['CVE-2021-44906'],
+                    affected: [{
+                      package: { ecosystem: 'npm', name: 'minimist' },
+                      ranges: [{ events: [{ introduced: '0' }, { fixed: '1.2.6' }] }]
+                    }],
+                    database_specific: { severity: 'CRITICAL' }
+                  }]
+                : []
+          }));
+        }
+      }
+    });
+    const versionLine = lockfile
+      .split('\\n')
+      .findIndex((line) => line.includes('"version": "1.2.5"')) + 1;
+    expect(result.analysisState).toBe('failed');
+    expect(result.dependencyImpact?.introducedAdvisories).toEqual([
+      expect.objectContaining({
+        name: 'minimist',
+        version: '1.2.5',
+        advisoryId: 'CVE-2021-44906',
+        fixedVersions: ['1.2.6']
+      })
+    ]);
+    expect(result.inlineReviewComments).toContainEqual(
+      expect.objectContaining({
+        path: 'package-lock.json',
+        line: versionLine,
+        kind: 'dependency-advisory',
+        severity: 'critical',
+        ruleId: 'TOOLIP-OSV-CVE-2021-44906',
+        body: expect.stringContaining('Reachability is unknown')
+      })
+    );
+    expect(result.changedLineRanges['package-lock.json']).toContainEqual({
+      start: versionLine,
+      end: versionLine
+    });
+  });
+
   it('rejects option-like revisions and honors cancellation', async () => {
     const root = await createRepo();
     await expect(
