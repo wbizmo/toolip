@@ -621,8 +621,7 @@ export function mapOsvAdvisoryEvidence(
         affectedPackage &&
         ((affectedPackage.ecosystem &&
           affectedPackage.ecosystem !== queryPackage.ecosystem) ||
-          (affectedPackage.name &&
-            affectedPackage.name !== queryPackage.name))
+          (affectedPackage.name && affectedPackage.name !== queryPackage.name))
       )
         continue;
       for (const range of affected.ranges ?? [])
@@ -766,10 +765,7 @@ async function recomputeAdvisoryImpact(
           if (mappedEvidence.invalidRecordCount > 0)
             warnings.push('advisory-record-invalid');
           const vulnerabilities = new Map(
-            mappedEvidence.advisories.map((evidence) => [
-              evidence.id,
-              evidence
-            ])
+            mappedEvidence.advisories.map((evidence) => [evidence.id, evidence])
           );
           foundByQuery.set(queryKey, vulnerabilities);
         }

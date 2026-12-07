@@ -36,45 +36,45 @@ export function buildPullRequestReview(
   const comments: PullRequestReview['comments'] = [];
   const seen = new Set<string>();
   for (const finding of scan.inlineReviewComments) {
-      const { path, line, ruleId, severity } = finding;
-      if (comments.length >= 25) break;
-      if (
-        !safePath(path) ||
-        !rule.test(ruleId) ||
-        redactSensitiveText(ruleId) !== ruleId ||
-        !['critical', 'high', 'medium', 'low', 'info'].includes(severity) ||
-        !Number.isSafeInteger(line) ||
-        line < 1 ||
-        !scan.changedLineRanges[path]?.some(
-          (r) => r.start <= line && line <= r.end
-        )
+    const { path, line, ruleId, severity } = finding;
+    if (comments.length >= 25) break;
+    if (
+      !safePath(path) ||
+      !rule.test(ruleId) ||
+      redactSensitiveText(ruleId) !== ruleId ||
+      !['critical', 'high', 'medium', 'low', 'info'].includes(severity) ||
+      !Number.isSafeInteger(line) ||
+      line < 1 ||
+      !scan.changedLineRanges[path]?.some(
+        (r) => r.start <= line && line <= r.end
       )
-        continue;
-      // No scanner identity distinguishes ambiguous repeated occurrences across revisions.
-      // Use the immutable head and exact anchor instead of editing an unrelated old thread.
-      const fingerprint = createHash('sha256')
-        .update(JSON.stringify([head, path, line, ruleId, severity]))
-        .digest('hex');
-      if (seen.has(fingerprint)) continue;
-      seen.add(fingerprint);
-      comments.push({
-        path,
-        line,
-        side: 'RIGHT',
-        body:
-          'Toolip: ' +
-          severity +
-          ' finding ' +
-          ruleId +
-          '. Review the verified changed line and consult the local Toolip report for remediation evidence. ' +
-          (scan.analysisState === 'failed'
-            ? 'This positive changed-line evidence remains valid while overall analysis is incomplete. '
-            : '') +
-          'Reachability and complete policy status are not established by this comment.\n\n<!-- toolip-finding:' +
-          fingerprint +
-          ' -->'
-      });
-    }
+    )
+      continue;
+    // No scanner identity distinguishes ambiguous repeated occurrences across revisions.
+    // Use the immutable head and exact anchor instead of editing an unrelated old thread.
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify([head, path, line, ruleId, severity]))
+      .digest('hex');
+    if (seen.has(fingerprint)) continue;
+    seen.add(fingerprint);
+    comments.push({
+      path,
+      line,
+      side: 'RIGHT',
+      body:
+        'Toolip: ' +
+        severity +
+        ' finding ' +
+        ruleId +
+        '. Review the verified changed line and consult the local Toolip report for remediation evidence. ' +
+        (scan.analysisState === 'failed'
+          ? 'This positive changed-line evidence remains valid while overall analysis is incomplete. '
+          : '') +
+        'Reachability and complete policy status are not established by this comment.\n\n<!-- toolip-finding:' +
+        fingerprint +
+        ' -->'
+    });
+  }
   const state = scan.analysisState === 'failed' ? 'failed' : 'partial';
   const omitted = Math.max(
     0,
@@ -109,7 +109,10 @@ export function buildPullRequestReview(
           const fixed = a.fixedVersions.length
             ? 'OSV fixed version(s): ' +
               a.fixedVersions
-                .map((version) => String.fromCharCode(96) + version + String.fromCharCode(96))
+                .map(
+                  (version) =>
+                    String.fromCharCode(96) + version + String.fromCharCode(96)
+                )
                 .join(', ') +
               '.'
             : 'No fixed version was supplied by OSV.';

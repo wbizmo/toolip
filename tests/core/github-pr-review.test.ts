@@ -109,10 +109,14 @@ describe('GitHub App PR review payload', () => {
     expect(result.comments[0]).toMatchObject({ path: 'src/a.ts', line: 3 });
     expect(result.body).toContain('Introduced source findings: 1');
     expect(result.body).toContain('introduced dependency advisories: 1');
-    expect(result.body).toContain('OSV matched this resolved version as affected');
+    expect(result.body).toContain(
+      'OSV matched this resolved version as affected'
+    );
     expect(result.body).toContain('OSV severity: critical');
     expect(result.body).toContain('OSV fixed version(s): `1.2.6`');
-    expect(result.body).toContain('No whole-project policy pass or resolved finding is asserted.');
+    expect(result.body).toContain(
+      'No whole-project policy pass or resolved finding is asserted.'
+    );
   });
 
   it('refuses mismatched immutable revisions', () => {
@@ -125,9 +129,13 @@ describe('GitHub App PR review payload', () => {
       head
     );
     expect(result.comments).toHaveLength(1);
-    expect(result.comments[0]?.body).toContain('positive changed-line evidence');
+    expect(result.comments[0]?.body).toContain(
+      'positive changed-line evidence'
+    );
     expect(result.body).toContain('failed');
-    expect(result.body).toContain('No whole-project policy pass or resolved finding is asserted.');
+    expect(result.body).toContain(
+      'No whole-project policy pass or resolved finding is asserted.'
+    );
     expect(result.body).not.toContain('clean');
   });
 });
