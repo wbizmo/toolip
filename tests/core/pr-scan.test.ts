@@ -859,13 +859,13 @@ describe('pull request changed-file security scan', () => {
           name: 'fixture',
           version: '1.0.0',
           dependencies: includeVulnerablePackage ? { minimist: '1.2.5' } : {}
-        }, null, 2) + '\\n'
+        }, null, 2) + '\n'
       );
       const lockfile = JSON.stringify(
         { name: 'fixture', version: '1.0.0', lockfileVersion: 3, packages },
         null,
         2
-      ) + '\\n';
+      ) + '\n';
       await writeFile(path.join(root, 'package-lock.json'), lockfile);
       return lockfile;
     };
@@ -900,7 +900,7 @@ describe('pull request changed-file security scan', () => {
       }
     });
     const versionLine = lockfile
-      .split('\\n')
+      .split('\n')
       .findIndex((line) => line.includes('"version": "1.2.5"')) + 1;
     expect(result.analysisState).toBe('failed');
     expect(result.dependencyImpact?.introducedAdvisories).toEqual([
