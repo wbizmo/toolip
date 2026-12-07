@@ -1589,17 +1589,16 @@ function indexNpmPackageLockVersionLines(
   );
   if (!packagesValid) return new Map();
 
-  records.sort((left, right) => left.offset - right.offset);
   const lines = new Map<string, number>();
   let cursor = 0;
   let line = 1;
   for (const record of records) {
     while (cursor < record.offset) {
-      if (text[cursor] === '\\n') line++;
+      if (text[cursor] === '\n') line++;
       cursor++;
     }
     if (pathCounts.get(record.path) !== 1) continue;
-    const key = record.path + '\\0' + record.version;
+    const key = record.path + '\0' + record.version;
     if (lines.has(key)) {
       lines.delete(key);
       continue;
