@@ -115,6 +115,8 @@ export type DependencyAdvisoryImpact = Readonly<{
   installPath: string;
   advisoryId: string;
   aliases: readonly string[];
+  providerSeverity?: 'critical' | 'high' | 'medium' | 'low';
+  fixedVersions: readonly string[];
 }>;
 
 export type PrScanOptions = {
@@ -566,6 +568,92 @@ function advisoryIdentity(vulnerability: OsvVulnerability):
   return { id, aliases: identifiers.sort() };
 }
 
+type ProviderSeverity = 'critical' | 'high' | 'medium' | 'low';
+
+export type OsvAdvisoryEvidence = Readonly<{
+  id: string;
+  aliases: readonly string[];
+  providerSeverities: readonly ProviderSeverity[];
+  fixedVersions: readonly string[];
+}>;
+
+export function mapOsvAdvisoryEvidence(
+  vulnerabilities: readonly OsvVulnerability[],
+  queryPackage: Readonly<{ ecosystem: string; name: string }>
+): Readonly<{
+  advisories: readonly OsvAdvisoryEvidence[];
+  invalidRecordCount: number;
+}> {
+  const mapped = new Map<
+    string,
+    {
+      aliases: Set<string>;
+      providerSeverities: Set<ProviderSeverity>;
+      fixedVersions: Set<string>;
+    }
+  >();
+  let invalidRecordCount = 0;
+  for (const vulnerability of vulnerabilities) {
+    const identity = advisoryIdentity(vulnerability);
+    if (!identity) {
+      invalidRecordCount += 1;
+      continue;
+    }
+    const rawSeverity = vulnerability.database_specific?.severity;
+    const normalizedSeverity =
+      typeof rawSeverity === 'string' ? rawSeverity.trim().toLowerCase() : '';
+    const providerSeverity =
+      normalizedSeverity === 'moderate'
+        ? 'medium'
+        : ['critical', 'high', 'medium', 'low'].includes(normalizedSeverity)
+          ? (normalizedSeverity as ProviderSeverity)
+          : undefined;
+    const evidence = mapped.get(identity.id) ?? {
+      aliases: new Set<string>(),
+      providerSeverities: new Set<ProviderSeverity>(),
+      fixedVersions: new Set<string>()
+    };
+    for (const alias of identity.aliases) evidence.aliases.add(alias);
+    if (providerSeverity) evidence.providerSeverities.add(providerSeverity);
+    for (const affected of vulnerability.affected ?? []) {
+      const affectedPackage = affected.package;
+      if (
+        affectedPackage &&
+        ((affectedPackage.ecosystem &&
+          affectedPackage.ecosystem !== queryPackage.ecosystem) ||
+          (affectedPackage.name && affectedPackage.name !== queryPackage.name))
+      )
+        continue;
+      for (const range of affected.ranges ?? [])
+        for (const event of range.events ?? [])
+          if (
+            typeof event.fixed === 'string' &&
+            /^[A-Za-z0-9_.+:-]{1,80}$/u.test(event.fixed)
+          )
+            evidence.fixedVersions.add(event.fixed);
+    }
+    mapped.set(identity.id, evidence);
+  }
+  const advisories = [...mapped.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([id, evidence]) =>
+      Object.freeze({
+        id,
+        aliases: Object.freeze([...evidence.aliases].sort().slice(0, 32)),
+        providerSeverities: Object.freeze(
+          [...evidence.providerSeverities].sort()
+        ),
+        fixedVersions: Object.freeze(
+          [...evidence.fixedVersions].sort().slice(0, 16)
+        )
+      })
+    );
+  return Object.freeze({
+    advisories: Object.freeze(advisories),
+    invalidRecordCount
+  });
+}
+
 async function recomputeAdvisoryImpact(
   before: readonly DependencyIdentity[],
   after: readonly DependencyIdentity[],
@@ -634,7 +722,7 @@ async function recomputeAdvisoryImpact(
     };
   }
   if (signal?.aborted) throw signal.reason;
-  const foundByQuery = new Map<string, Map<string, string[]>>();
+  const foundByQuery = new Map<string, Map<string, OsvAdvisoryEvidence>>();
   if (queries.length > 0) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60_000);
@@ -670,15 +758,15 @@ async function recomputeAdvisoryImpact(
             continue;
           }
           returnedQueries.add(queryKey);
-          const vulnerabilities = new Map<string, string[]>();
-          for (const vulnerability of result.vulnerabilities) {
-            const identity = advisoryIdentity(vulnerability);
-            if (!identity) {
-              warnings.push('advisory-record-invalid');
-              continue;
-            }
-            vulnerabilities.set(identity.id, identity.aliases);
-          }
+          const mappedEvidence = mapOsvAdvisoryEvidence(
+            result.vulnerabilities,
+            result.query.package
+          );
+          if (mappedEvidence.invalidRecordCount > 0)
+            warnings.push('advisory-record-invalid');
+          const vulnerabilities = new Map(
+            mappedEvidence.advisories.map((evidence) => [evidence.id, evidence])
+          );
           foundByQuery.set(queryKey, vulnerabilities);
         }
         if (returnedQueries.size !== queries.length)
@@ -694,32 +782,39 @@ async function recomputeAdvisoryImpact(
   }
   const advisoriesFor = (
     item: DependencyIdentity | undefined
-  ): Map<string, string[]> =>
+  ): Map<string, OsvAdvisoryEvidence> =>
     item ? (foundByQuery.get(advisoryQueryKey(item)) ?? new Map()) : new Map();
   const toImpact = (
     item: DependencyIdentity,
     advisoryId: string,
-    aliases: string[]
-  ): DependencyAdvisoryImpact =>
-    Object.freeze({
+    evidence: OsvAdvisoryEvidence
+  ): DependencyAdvisoryImpact => {
+    const providerSeverity =
+      evidence.providerSeverities.length === 1
+        ? evidence.providerSeverities[0]
+        : undefined;
+    return Object.freeze({
       ecosystem: item.ecosystem,
       name: item.name,
       version: item.version,
       installPath: item.installPath,
       advisoryId,
-      aliases: Object.freeze(aliases)
+      aliases: Object.freeze(evidence.aliases),
+      ...(providerSeverity ? { providerSeverity } : {}),
+      fixedVersions: Object.freeze(evidence.fixedVersions)
     });
+  };
   const introduced: DependencyAdvisoryImpact[] = [];
   const fixed: DependencyAdvisoryImpact[] = [];
   for (const change of changed) {
     const oldAdvisories = advisoriesFor(change.before);
     const newAdvisories = advisoriesFor(change.after);
-    for (const [id, aliases] of newAdvisories)
+    for (const [id, evidence] of newAdvisories)
       if (!oldAdvisories.has(id) && change.after)
-        introduced.push(toImpact(change.after, id, aliases));
-    for (const [id, aliases] of oldAdvisories)
+        introduced.push(toImpact(change.after, id, evidence));
+    for (const [id, evidence] of oldAdvisories)
       if (!newAdvisories.has(id) && change.before)
-        fixed.push(toImpact(change.before, id, aliases));
+        fixed.push(toImpact(change.before, id, evidence));
   }
   const order = (
     left: DependencyAdvisoryImpact,

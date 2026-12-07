@@ -35,43 +35,46 @@ export function buildPullRequestReview(
     throw new Error('pr-review-revision-mismatch');
   const comments: PullRequestReview['comments'] = [];
   const seen = new Set<string>();
-  if (scan.analysisState !== 'failed')
-    for (const finding of scan.inlineReviewComments) {
-      const { path, line, ruleId, severity } = finding;
-      if (comments.length >= 25) break;
-      if (
-        !safePath(path) ||
-        !rule.test(ruleId) ||
-        redactSensitiveText(ruleId) !== ruleId ||
-        !['critical', 'high', 'medium', 'low', 'info'].includes(severity) ||
-        !Number.isSafeInteger(line) ||
-        line < 1 ||
-        !scan.changedLineRanges[path]?.some(
-          (r) => r.start <= line && line <= r.end
-        )
+  for (const finding of scan.inlineReviewComments) {
+    const { path, line, ruleId, severity } = finding;
+    if (comments.length >= 25) break;
+    if (
+      !safePath(path) ||
+      !rule.test(ruleId) ||
+      redactSensitiveText(ruleId) !== ruleId ||
+      !['critical', 'high', 'medium', 'low', 'info'].includes(severity) ||
+      !Number.isSafeInteger(line) ||
+      line < 1 ||
+      !scan.changedLineRanges[path]?.some(
+        (r) => r.start <= line && line <= r.end
       )
-        continue;
-      // No scanner identity distinguishes ambiguous repeated occurrences across revisions.
-      // Use the immutable head and exact anchor instead of editing an unrelated old thread.
-      const fingerprint = createHash('sha256')
-        .update(JSON.stringify([head, path, line, ruleId, severity]))
-        .digest('hex');
-      if (seen.has(fingerprint)) continue;
-      seen.add(fingerprint);
-      comments.push({
-        path,
-        line,
-        side: 'RIGHT',
-        body:
-          'Toolip: ' +
-          severity +
-          ' finding ' +
-          ruleId +
-          '. Review the verified changed line and consult the local Toolip report for remediation evidence. Reachability and complete policy status are not established by this comment.\n\n<!-- toolip-finding:' +
-          fingerprint +
-          ' -->'
-      });
-    }
+    )
+      continue;
+    // No scanner identity distinguishes ambiguous repeated occurrences across revisions.
+    // Use the immutable head and exact anchor instead of editing an unrelated old thread.
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify([head, path, line, ruleId, severity]))
+      .digest('hex');
+    if (seen.has(fingerprint)) continue;
+    seen.add(fingerprint);
+    comments.push({
+      path,
+      line,
+      side: 'RIGHT',
+      body:
+        'Toolip: ' +
+        severity +
+        ' finding ' +
+        ruleId +
+        '. Review the verified changed line and consult the local Toolip report for remediation evidence. ' +
+        (scan.analysisState === 'failed'
+          ? 'This positive changed-line evidence remains valid while overall analysis is incomplete. '
+          : '') +
+        'Reachability and complete policy status are not established by this comment.\n\n<!-- toolip-finding:' +
+        fingerprint +
+        ' -->'
+    });
+  }
   const state = scan.analysisState === 'failed' ? 'failed' : 'partial';
   const omitted = Math.max(
     0,
@@ -80,19 +83,40 @@ export function buildPullRequestReview(
   );
   const safeValue = (value: string, pattern: RegExp) =>
     pattern.test(value) && redactSensitiveText(value) === value;
-  const advisories = (scan.dependencyImpact?.introducedAdvisories ?? [])
+  const advisoryRecords = scan.dependencyImpact?.introducedAdvisories ?? [];
+  const advisories = advisoryRecords
     .filter(
       (a) =>
         safeValue(a.name, /^[A-Za-z0-9@_./+:-]{1,160}$/u) &&
         safeValue(a.version, /^[A-Za-z0-9_.+:-]{1,80}$/u) &&
-        safeValue(a.advisoryId, /^[A-Za-z0-9_.:-]{1,128}$/u)
+        safeValue(a.installPath, /^[A-Za-z0-9@_./:+-]{1,512}$/u) &&
+        !a.installPath.split('/').includes('..') &&
+        safeValue(a.advisoryId, /^[A-Za-z0-9_.:-]{1,128}$/u) &&
+        a.fixedVersions.every((version) =>
+          safeValue(version, /^[A-Za-z0-9_.+:-]{1,80}$/u)
+        ) &&
+        (!a.providerSeverity ||
+          ['critical', 'high', 'medium', 'low'].includes(a.providerSeverity))
     )
     .slice(0, 10);
   const advisoryText = advisories.length
-    ? '\n\nIntroduced advisory evidence (fixed version and reachability not established):\n' +
+    ? '\n\nIntroduced advisory evidence (OSV matched exact resolved versions; reachability is not established):\n' +
       advisories
-        .map(
-          (a) =>
+        .map((a) => {
+          const severity = a.providerSeverity
+            ? 'OSV severity: ' + a.providerSeverity + '. '
+            : 'OSV severity was not supplied. ';
+          const fixed = a.fixedVersions.length
+            ? 'OSV fixed version(s): ' +
+              a.fixedVersions
+                .map(
+                  (version) =>
+                    String.fromCharCode(96) + version + String.fromCharCode(96)
+                )
+                .join(', ') +
+              '.'
+            : 'No fixed version was supplied by OSV.';
+          return (
             ' - ' +
             a.ecosystem +
             ' ' +
@@ -101,13 +125,24 @@ export function buildPullRequestReview(
             '@' +
             a.version +
             String.fromCharCode(96) +
-            ' — [ ' +
+            ' at ' +
+            String.fromCharCode(96) +
+            a.installPath +
+            String.fromCharCode(96) +
+            '; OSV matched this resolved version as affected. ' +
+            severity +
+            fixed +
+            ' [ ' +
             a.advisoryId +
             ' ](https://osv.dev/vulnerability/' +
             encodeURIComponent(a.advisoryId) +
             ')'
-        )
-        .join('\n')
+          );
+        })
+        .join('\n') +
+      (advisoryRecords.length > advisories.length
+        ? '\nAdditional advisory details were omitted.'
+        : '')
     : '';
   return {
     commit_id: head,
@@ -116,11 +151,13 @@ export function buildPullRequestReview(
     body:
       'Toolip security diff — ' +
       state +
-      ' analysis. Introduced findings: ' +
+      ' analysis. Introduced source findings: ' +
       scan.introduced.length +
-      '; inline comments: ' +
+      '; introduced dependency advisories: ' +
+      advisoryRecords.length +
+      '; inline source comments: ' +
       comments.length +
-      '; findings without a published anchor: ' +
+      '; source findings without a published anchor: ' +
       omitted +
       '. No whole-project policy pass or resolved finding is asserted. Consult the protected scanner report for dependency, advisory and remediation evidence.' +
       (scan.inlineReviewCommentsTruncated
