@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { mapOsvAdvisoryEvidence } from '../../src/core/diff/pr-scan.js';
+import {
+  mapOsvAdvisoryEvidence,
+  scanPullRequestDiff
+} from '../../src/core/diff/pr-scan.js';
 
 describe('OSV advisory evidence mapping', () => {
   it('retains exact-package fixes and suppresses conflicting provider severity', () => {
@@ -76,11 +79,7 @@ describe('OSV advisory evidence mapping', () => {
     expect(result.advisories[0]?.providerSeverities).toEqual([]);
   });
 });
-
-import { afterEach } from 'vitest';
 import { cleanupRepos, git, makeRepo, write } from '../helpers/git-repo.js';
-import { scanPullRequestDiff } from '../../src/core/diff/pr-scan.js';
-
 afterEach(() => cleanupRepos());
 
 describe('PR npm advisory lockfile anchors', () => {
