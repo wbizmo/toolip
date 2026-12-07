@@ -3,6 +3,8 @@ import type { PrScanResult } from '../diff/pr-scan.js';
 import { redactSensitiveText } from '../safe-output.js';
 const sha = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 const rule = /^[A-Za-z0-9_.:-]{1,128}$/u;
+const findingKey = (id: string) =>
+  createHash('sha256').update(id).digest('hex');
 const safePath = (value: string) =>
   value.length > 0 &&
   value.length <= 4096 &&
@@ -19,6 +21,10 @@ export type PullRequestReview = {
   event: 'COMMENT';
   body: string;
   comments: Array<{ path: string; line: number; side: 'RIGHT'; body: string }>;
+  /** Internal reconciliation metadata; never serialized to GitHub. */
+  reconcileAbsent?: boolean;
+  /** Hashes of every finding in the complete current PR diff, including unanchored findings. */
+  activeFindingKeys?: string[];
 };
 /** A PR review describes diff-only evidence; it is never a whole-project policy pass. */
 export function buildPullRequestReview(
@@ -34,10 +40,27 @@ export function buildPullRequestReview(
   )
     throw new Error('pr-review-revision-mismatch');
   const comments: PullRequestReview['comments'] = [];
+  const validFindingId = (id: unknown): id is string =>
+    typeof id === 'string' && id.length > 0 && id.length <= 8_192;
+  const introducedIds = new Set(
+    scan.introduced.filter((finding) => validFindingId(finding.id)).map((finding) => finding.id)
+  );
+  const identityCoverageComplete =
+    introducedIds.size === scan.introduced.length &&
+    scan.inlineReviewComments.every(
+      (comment) => validFindingId(comment.findingId) && introducedIds.has(comment.findingId)
+    );
+  const activeFindingKeys = [...new Set([...introducedIds].map(findingKey))].sort();
+  const reconcileAbsent =
+    identityCoverageComplete &&
+    scan.coverage === 'diff-only' &&
+    scan.analysisState === 'partial' &&
+    scan.reasons.length === 0 &&
+    !scan.inlineReviewCommentsTruncated;
   const seen = new Set<string>();
   if (scan.analysisState !== 'failed')
     for (const finding of scan.inlineReviewComments) {
-      const { path, line, ruleId, severity } = finding;
+      const { path, line, ruleId, severity, findingId } = finding;
       if (comments.length >= 25) break;
       if (
         !safePath(path) ||
@@ -51,13 +74,17 @@ export function buildPullRequestReview(
         )
       )
         continue;
-      // No scanner identity distinguishes ambiguous repeated occurrences across revisions.
-      // Use the immutable head and exact anchor instead of editing an unrelated old thread.
-      const fingerprint = createHash('sha256')
-        .update(JSON.stringify([head, path, line, ruleId, severity]))
-        .digest('hex');
-      if (seen.has(fingerprint)) continue;
-      seen.add(fingerprint);
+      // Scanner identities are stable for the same exact finding. Legacy callers without
+      // an identity retain the head-specific anchor so ambiguous occurrences never collide.
+      const identityVersion = validFindingId(findingId) ? 'v2:' : '';
+      const fingerprint = identityVersion
+        ? findingKey(findingId)
+        : createHash('sha256')
+            .update(JSON.stringify([head, path, line, ruleId, severity]))
+            .digest('hex');
+      const markerValue = identityVersion + fingerprint;
+      if (seen.has(markerValue)) continue;
+      seen.add(markerValue);
       comments.push({
         path,
         line,
@@ -68,7 +95,7 @@ export function buildPullRequestReview(
           ' finding ' +
           ruleId +
           '. Review the verified changed line and consult the local Toolip report for remediation evidence. Reachability and complete policy status are not established by this comment.\n\n<!-- toolip-finding:' +
-          fingerprint +
+          markerValue +
           ' -->'
       });
     }
@@ -126,6 +153,8 @@ export function buildPullRequestReview(
       (scan.inlineReviewCommentsTruncated
         ? ' Additional anchors were truncated.'
         : '') +
-      advisoryText
+      advisoryText,
+    reconcileAbsent,
+    activeFindingKeys
   };
 }
