@@ -474,7 +474,7 @@ export class GitHubAppApiClient {
             '; current verified line: ' +
             comment.line +
             '. The original GitHub thread may refer to an earlier revision.\n\n<!-- toolip-finding:' +
-            identity.slice(identity.indexOf(':') + 1) +
+            (match?.[1] ? 'v2:' : '') + (match?.[2] ?? '') +
             ' -->'
         );
         if (prior.body !== body) {
@@ -520,9 +520,9 @@ export class GitHubAppApiClient {
           const body =
             'Toolip no longer detects this finding in the complete current PR diff at reviewed head: ' +
             work.revision +
-            '. This statement covers the PR diff only; it does not assert that the repository is vulnerability-free or that the full policy scan passed.\\n\\n<!-- toolip-resolved-at:' +
+            '. This statement covers the PR diff only; it does not assert that the repository is vulnerability-free or that the full policy scan passed.\n\n<!-- toolip-resolved-at:' +
             work.revision +
-            ' -->\\n\\n<!-- toolip-finding:v2:' +
+            ' -->\n\n<!-- toolip-finding:v2:' +
             fingerprint +
             ' -->';
           if (prior.body !== body) {
