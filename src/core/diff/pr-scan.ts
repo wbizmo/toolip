@@ -1314,7 +1314,20 @@ export async function scanPullRequestDiff(
           change.newPath
         )
     );
-    for (const advisory of dependencyImpact.introducedAdvisories) {
+    const lockfileIndices: Array<{
+      path: string;
+      versionLines: ReadonlyMap<string, number>;
+    }> = [];
+    if (lockfileChanges.length <= maxDependencyInputs) {
+      for (const change of lockfileChanges) {
+        const content = decode(change.newOid);
+        if (content === undefined) continue;
+        lockfileIndices.push({
+          path: change.newPath,
+          versionLines: indexNpmPackageLockVersionLines(content)
+        });
+      }
+    }    for (const advisory of dependencyImpact.introducedAdvisories) {
       if (
         advisory.ecosystem !== 'npm' ||
         !/^[A-Za-z0-9@_./+:-]{1,160}$/u.test(advisory.name) ||
@@ -1327,21 +1340,14 @@ export async function scanPullRequestDiff(
         )
       )
         continue;
-      const anchors: Array<{ path: string; line: number }> = [];
-      for (const change of lockfileChanges) {
-        const content = decode(change.newOid);
-        if (content === undefined) continue;
-        const line = findNpmPackageLockVersionLine(
-          content,
-          advisory.installPath,
-          advisory.version
-        );
-        if (
-          line !== undefined &&
-          lineIsChanged(changedLineRanges[change.newPath] ?? [], line)
-        )
-          anchors.push({ path: change.newPath, line });
-      }
+      const anchorKey = advisory.installPath + '\0' + advisory.version;
+      const anchors = lockfileIndices.flatMap((lockfile) => {
+        const line = lockfile.versionLines.get(anchorKey);
+        return line !== undefined &&
+          lineIsChanged(changedLineRanges[lockfile.path] ?? [], line)
+          ? [{ path: lockfile.path, line }]
+          : [];
+      });
       // Multiple lockfiles or duplicate package paths are ambiguous. Keep the
       // advisory in the review summary instead of guessing an anchor.
       if (anchors.length !== 1) continue;
@@ -1407,67 +1413,50 @@ export async function scanPullRequestDiff(
   });
 }
 
-/**
- * Return a package-lock version line only when the committed JSON entry, its
- * unique textual object and the exact version agree. Ambiguous/minified
- * structures are still eligible only when the verified token is on a changed
- * line; unsupported layouts safely fall back to the PR summary.
- */
-function findNpmPackageLockVersionLine(
+function readJsonStringToken(
   text: string,
-  installPath: string,
-  version: string
-): number | undefined {
-  let document: unknown;
-  try {
-    document = JSON.parse(text);
-  } catch {
-    return undefined;
+  start: number
+): { value: string; end: number } | undefined {
+  if (text[start] !== '"') return undefined;
+  let escaped = false;
+  for (let index = start + 1; index < text.length; index++) {
+    const char = text[index] ?? '';
+    if (escaped) escaped = false;
+    else if (char === '\\') escaped = true;
+    else if (char === '"') {
+      try {
+        const value: unknown = JSON.parse(text.slice(start, index + 1));
+        return typeof value === 'string'
+          ? { value, end: index + 1 }
+          : undefined;
+      } catch {
+        return undefined;
+      }
+    }
   }
-  if (
-    !document ||
-    typeof document !== 'object' ||
-    Array.isArray(document) ||
-    !('packages' in document)
-  )
-    return undefined;
-  const packages = document.packages;
-  if (!packages || typeof packages !== 'object' || Array.isArray(packages))
-    return undefined;
-  if (!Object.hasOwn(packages, installPath)) return undefined;
-  const entry = (packages as Record<string, unknown>)[installPath];
-  if (
-    !entry ||
-    typeof entry !== 'object' ||
-    Array.isArray(entry) ||
-    !('version' in entry) ||
-    entry.version !== version
-  )
-    return undefined;
+  return undefined;
+}
 
-  const encodedPath = JSON.stringify(installPath);
-  const keyStart = text.indexOf(encodedPath);
-  if (
-    keyStart < 0 ||
-    text.indexOf(encodedPath, keyStart + encodedPath.length) >= 0
-  )
-    return undefined;
-  let before = keyStart - 1;
-  while (before >= 0 && /\s/u.test(text[before] ?? '')) before--;
-  let afterKey = keyStart + encodedPath.length;
-  while (afterKey < text.length && /\s/u.test(text[afterKey] ?? '')) afterKey++;
-  if (!['{', ','].includes(text[before] ?? '') || text[afterKey] !== ':')
-    return undefined;
-  afterKey++;
-  while (afterKey < text.length && /\s/u.test(text[afterKey] ?? '')) afterKey++;
-  const objectStart = afterKey;
-  if (text[objectStart] !== '{') return undefined;
+function skipJsonWhitespace(text: string, start: number): number {
+  let index = start;
+  while (index < text.length && /\s/u.test(text[index] ?? '')) index++;
+  return index;
+}
 
-  let depth = 0;
+/** Skip one syntactically valid JSON value in O(value bytes). */
+function skipJsonValue(text: string, start: number): number {
+  const first = text[start];
+  if (first === '"') return readJsonStringToken(text, start)?.end ?? -1;
+  if (first !== '{' && first !== '[') {
+    let index = start;
+    while (index < text.length && !/[\s,}\]]/u.test(text[index] ?? ''))
+      index++;
+    return index;
+  }
+  const closers: string[] = [];
   let inString = false;
   let escaped = false;
-  let objectEnd = -1;
-  for (let index = objectStart; index < text.length; index++) {
+  for (let index = start; index < text.length; index++) {
     const char = text[index] ?? '';
     if (inString) {
       if (escaped) escaped = false;
@@ -1476,28 +1465,148 @@ function findNpmPackageLockVersionLine(
       continue;
     }
     if (char === '"') inString = true;
-    else if (char === '{') depth++;
-    else if (char === '}') {
-      depth--;
-      if (depth === 0) {
-        objectEnd = index + 1;
-        break;
-      }
+    else if (char === '{') closers.push('}');
+    else if (char === '[') closers.push(']');
+    else if (char === '}' || char === ']') {
+      if (closers.pop() !== char) return -1;
+      if (closers.length === 0) return index + 1;
     }
   }
-  if (objectEnd < 0) return undefined;
-  const objectText = text.slice(objectStart, objectEnd);
-  const versionProperties = [
-    ...objectText.matchAll(/"version"\s*:\s*"([^"\\]*)"/gu)
-  ];
+  return -1;
+}
+
+function forEachJsonObjectProperty(
+  text: string,
+  start: number,
+  visit: (key: string, valueStart: number) => void
+): boolean {
+  if (text[start] !== '{') return false;
+  let cursor = start + 1;
+  while (cursor < text.length) {
+    cursor = skipJsonWhitespace(text, cursor);
+    if (text[cursor] === '}') return true;
+    const property = readJsonStringToken(text, cursor);
+    if (!property) return false;
+    cursor = skipJsonWhitespace(text, property.end);
+    if (text[cursor] !== ':') return false;
+    const valueStart = skipJsonWhitespace(text, cursor + 1);
+    const valueEnd = skipJsonValue(text, valueStart);
+    if (valueEnd <= valueStart) return false;
+    visit(property.value, valueStart);
+    cursor = skipJsonWhitespace(text, valueEnd);
+    if (text[cursor] === ',') cursor++;
+    else if (text[cursor] === '}') return true;
+    else return false;
+  }
+  return false;
+}
+
+/**
+ * Index exact package-lock package versions in one bounded JSON pass. Parsing
+ * plus token traversal is O(B); subsequent advisory lookups are O(1), avoiding
+ * rescanning a multi-megabyte lockfile once per advisory.
+ */
+function indexNpmPackageLockVersionLines(
+  text: string
+): ReadonlyMap<string, number> {
+  let document: unknown;
+  try {
+    document = JSON.parse(text);
+  } catch {
+    return new Map();
+  }
   if (
-    versionProperties.length !== 1 ||
-    versionProperties[0]?.[1] !== version ||
-    versionProperties[0].index === undefined
+    !document ||
+    typeof document !== 'object' ||
+    Array.isArray(document) ||
+    !('packages' in document)
   )
-    return undefined;
-  const tokenOffset = objectStart + versionProperties[0].index;
-  return text.slice(0, tokenOffset).split('\n').length;
+    return new Map();
+  const parsedPackages = document.packages;
+  if (
+    !parsedPackages ||
+    typeof parsedPackages !== 'object' ||
+    Array.isArray(parsedPackages)
+  )
+    return new Map();
+
+  let packageObjectStart = -1;
+  let packagesPropertyCount = 0;
+  if (
+    !forEachJsonObjectProperty(text, 0, (key, valueStart) => {
+      if (key === 'packages') {
+        packagesPropertyCount++;
+        packageObjectStart = valueStart;
+      }
+    }) ||
+    packagesPropertyCount !== 1 ||
+    packageObjectStart < 0
+  )
+    return new Map();
+
+  const records: Array<{ path: string; version: string; offset: number }> = [];
+  const pathCounts = new Map<string, number>();
+  const parsedPackageMap = parsedPackages as Record<string, unknown>;
+  const packagesValid = forEachJsonObjectProperty(
+    text,
+    packageObjectStart,
+    (installPath, valueStart) => {
+      pathCounts.set(installPath, (pathCounts.get(installPath) ?? 0) + 1);
+      if (text[valueStart] !== '{' || !Object.hasOwn(parsedPackageMap, installPath))
+        return;
+      const entry = parsedPackageMap[installPath];
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
+      let versionCount = 0;
+      let versionValue: string | undefined;
+      let versionOffset = -1;
+      const entryValid = forEachJsonObjectProperty(
+        text,
+        valueStart,
+        (key, propertyValueStart) => {
+          if (key !== 'version') return;
+          versionCount++;
+          const token = readJsonStringToken(text, propertyValueStart);
+          if (token) {
+            versionValue = token.value;
+            versionOffset = propertyValueStart;
+          }
+        }
+      );
+      if (
+        entryValid &&
+        versionCount === 1 &&
+        versionOffset >= 0 &&
+        versionValue !== undefined &&
+        'version' in entry &&
+        entry.version === versionValue
+      )
+        records.push({
+          path: installPath,
+          version: versionValue,
+          offset: versionOffset
+        });
+    }
+  );
+  if (!packagesValid) return new Map();
+
+  records.sort((left, right) => left.offset - right.offset);
+  const lines = new Map<string, number>();
+  let cursor = 0;
+  let line = 1;
+  for (const record of records) {
+    while (cursor < record.offset) {
+      if (text[cursor] === '\\n') line++;
+      cursor++;
+    }
+    if (pathCounts.get(record.path) !== 1) continue;
+    const key = record.path + '\\0' + record.version;
+    if (lines.has(key)) {
+      lines.delete(key);
+      continue;
+    }
+    lines.set(key, line);
+  }
+  return lines;
 }
 
 /** O(log H) lookup over the sorted zero-context hunk ranges for one path. */
