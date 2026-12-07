@@ -5,7 +5,7 @@ import {
 } from '../../src/core/diff/pr-scan.js';
 
 describe('OSV advisory evidence mapping', () => {
-  it('retains exact-package fixes and suppresses conflicting provider severity', () => {
+  it('maps exact-package fixes and suppresses conflicting severity', () => {
     const result = mapOsvAdvisoryEvidence(
       [
         {
@@ -50,7 +50,7 @@ describe('OSV advisory evidence mapping', () => {
     ]);
   });
 
-  it('bounds retained aliases and fixed versions and ignores unknown severity', () => {
+  it('bounds aliases and fixes; ignores unknown severity', () => {
     const result = mapOsvAdvisoryEvidence(
       [
         {
@@ -83,7 +83,7 @@ import { cleanupRepos, git, makeRepo, write } from '../helpers/git-repo.js';
 afterEach(() => cleanupRepos());
 
 describe('PR npm advisory lockfile anchors', () => {
-  it('anchors to the whitespace-prefixed root lockfile, not a matching nested lockfile', async () => {
+  it('anchors root lockfile only', async () => {
     const root = makeRepo();
     const writeGraph = (includeVulnerablePackage: boolean) => {
       const packages: Record<string, unknown> = {
@@ -143,7 +143,8 @@ describe('PR npm advisory lockfile anchors', () => {
             'node_modules/minimist': {
               name: 'minimist',
               version: '1.2.5',
-              resolved: 'https://registry.npmjs.org/minimist/-/minimist-1.2.5.tgz'
+              resolved:
+                'https://registry.npmjs.org/minimist/-/minimist-1.2.5.tgz'
             }
           }
         },
