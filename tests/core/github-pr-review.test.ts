@@ -55,6 +55,66 @@ describe('GitHub App PR review payload', () => {
     expect(result.comments[0]?.body).not.toContain('@example');
     expect(result.body).toContain('partial');
   });
+
+  it('keeps exact changed-line findings and OSV evidence visible when other analysis is incomplete', () => {
+    const finding = {
+      id: 'finding-1',
+      ruleId: 'TLP-AST-001',
+      title: 'Dynamic code evaluation',
+      category: 'code-injection',
+      severity: 'high' as const,
+      confidence: 'high' as const,
+      message: 'Dynamic code evaluation was detected.',
+      source: 'ast',
+      location: { file: 'src/a.ts', line: 3 }
+    };
+    const dependencyImpact = {
+      state: 'complete' as const,
+      basePackageCount: 0,
+      headPackageCount: 1,
+      addedCount: 1,
+      removedCount: 0,
+      versionChangedCount: 0,
+      added: [],
+      removed: [],
+      versionChanged: [],
+      truncated: false,
+      warnings: [],
+      advisoryStatus: 'complete' as const,
+      introducedAdvisories: [
+        {
+          ecosystem: 'npm' as const,
+          name: 'minimist',
+          version: '1.2.5',
+          installPath: 'node_modules/minimist',
+          advisoryId: 'CVE-2021-44906',
+          aliases: ['CVE-2021-44906'],
+          providerSeverity: 'critical' as const,
+          fixedVersions: ['1.2.6']
+        }
+      ],
+      fixedAdvisories: []
+    };
+    const result = buildPullRequestReview(
+      {
+        ...scan,
+        introduced: [finding],
+        dependencyImpact,
+        analysisState: 'failed'
+      },
+      base,
+      head
+    );
+    expect(result.comments).toHaveLength(1);
+    expect(result.comments[0]).toMatchObject({ path: 'src/a.ts', line: 3 });
+    expect(result.body).toContain('Introduced source findings: 1');
+    expect(result.body).toContain('introduced dependency advisories: 1');
+    expect(result.body).toContain('OSV matched this resolved version as affected');
+    expect(result.body).toContain('OSV severity: critical');
+    expect(result.body).toContain('OSV fixed version(s): `1.2.6`');
+    expect(result.body).toContain('No whole-project policy pass or resolved finding is asserted.');
+  });
+
   it('refuses mismatched immutable revisions', () => {
     expect(() => buildPullRequestReview(scan, 'c'.repeat(40), head)).toThrow();
   });
@@ -64,8 +124,10 @@ describe('GitHub App PR review payload', () => {
       base,
       head
     );
-    expect(result.comments).toEqual([]);
+    expect(result.comments).toHaveLength(1);
+    expect(result.comments[0]?.body).toContain('positive changed-line evidence');
     expect(result.body).toContain('failed');
+    expect(result.body).toContain('No whole-project policy pass or resolved finding is asserted.');
     expect(result.body).not.toContain('clean');
   });
 });

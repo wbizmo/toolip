@@ -6,6 +6,8 @@ The format follows Keep a Changelog principles, and Toolip uses semantic version
 
 ## Unreleased
 
+- Publish exact changed-line positive findings even when overall PR analysis is incomplete, while preserving the failed/partial status and unresolved outcomes.
+- Separate introduced source findings from dependency advisory counts; retain recognized OSV severity and fixed-version evidence when supplied by the advisory record.
 - Adopt PolyForm Noncommercial 1.0.0 for the authorized v3.2.1 release, with separate commercial licensing and preservation of earlier MIT grants and third-party notices.
 
 - Add opt-in bounded npm SLSA provenance verification against an external per-package issuer, certificate-identity and source-repository policy; unverified results remain explicit, and SBOM integrity stays declared until archive bytes are checked.

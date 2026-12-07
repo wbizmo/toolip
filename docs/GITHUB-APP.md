@@ -123,14 +123,24 @@ claims; ambiguous delivery is not automatically retried. Retain it outside
 scanned projects; opt out by removing pullRequestReview.
 
 The reviewer uses the canonical diff engine. Bounded inline comments contain
-only safe changed-line anchors; App-authored threads are reconciled using
-authenticated App bot identity and exact head/line markers. Ambiguous findings across revisions receive a new verified anchor rather than editing a different thread. Human comments
-are not edited or deleted. Missing evidence is not resolved. Advisory details
-are included only from existing verified diff evidence; no fabricated fixes.
-The diff is partial, never a policy pass, and does not replace the required
-whole-project check. Local fixture API and HMAC ingress tests exercise the
-provider contract. Live webhook delivery and installation permission remain
-operator deployment qualification.
+only safe changed-line anchors; independently verified positive findings remain
+publishable when another analysis path makes overall coverage incomplete. The
+review remains explicitly failed or partial and never claims a whole-project
+pass or resolves prior findings in that state. App-authored threads are
+reconciled using authenticated App bot identity and exact head/line markers.
+Ambiguous findings across revisions receive a new verified anchor rather than
+editing a different thread. Human comments are not edited or deleted. Missing
+evidence is not resolved.
+
+Dependency advisory counts are separate from source findings. Summaries identify
+the exact resolved package version that OSV matched as affected, include a
+recognized severity only when the provider supplies one, and list fixed versions
+only when OSV's affected-range events provide them. Missing severity or fix
+data remains explicit; reachability is not inferred. The diff is partial, never
+a policy pass, and does not replace the required whole-project check. Local
+fixture API and HMAC ingress tests exercise the provider contract. Live webhook
+delivery and installation permission remain operator deployment
+qualification.
 
 Review analysis uses the unique local merge base, not the current base tip;
 the tip is retained for publication identity checks. No-write reservations
@@ -143,9 +153,11 @@ rechecked before review execution.
 The hosted runtime is separate from the self-hosted CLI runner above. It
 accepts signed PR webhooks, provisions immutable Git objects without checking
 out or executing repository code, and uses the canonical diff/review engine.
-Its controlled public playground deployment is limited to one worker, four
-active or queued jobs, 120-second scans, 1 MiB webhook bodies, a 320 MiB RAM
-and 20% of one logical CPU aggregate ceiling, and a dedicated 1 GiB filesystem.
+Its controlled playground deployment is limited to one scanning worker, four
+active or queued jobs, 120-second scans, 1 MiB webhook bodies, a 640 MiB hard
+RAM ceiling and 40% of one logical CPU in the aggregate cgroup. The worker is
+limited to 512 MiB hard RAM and 30% CPU; ingress is limited to 64 MiB and 5%
+CPU. Both have zero swap. The dedicated filesystem is capped at 1 GiB.
 The rate-limit implementation adds authenticated global and per-IP token
 buckets, durable repository/installation/day quotas, queued synchronize
 coalescing and a bounded redelivery ledger. These controls require deployment

@@ -115,6 +115,8 @@ export type DependencyAdvisoryImpact = Readonly<{
   installPath: string;
   advisoryId: string;
   aliases: readonly string[];
+  providerSeverity?: 'critical' | 'high' | 'medium' | 'low';
+  fixedVersions: readonly string[];
 }>;
 
 export type PrScanOptions = {
@@ -634,7 +636,13 @@ async function recomputeAdvisoryImpact(
     };
   }
   if (signal?.aborted) throw signal.reason;
-  const foundByQuery = new Map<string, Map<string, string[]>>();
+  type ProviderSeverity = 'critical' | 'high' | 'medium' | 'low';
+  type AdvisoryEvidence = {
+    aliases: string[];
+    providerSeverities: ProviderSeverity[];
+    fixedVersions: string[];
+  };
+  const foundByQuery = new Map<string, Map<string, AdvisoryEvidence>>();
   if (queries.length > 0) {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60_000);
@@ -670,14 +678,77 @@ async function recomputeAdvisoryImpact(
             continue;
           }
           returnedQueries.add(queryKey);
-          const vulnerabilities = new Map<string, string[]>();
+          const vulnerabilities = new Map<string, AdvisoryEvidence>();
           for (const vulnerability of result.vulnerabilities) {
             const identity = advisoryIdentity(vulnerability);
             if (!identity) {
               warnings.push('advisory-record-invalid');
               continue;
             }
-            vulnerabilities.set(identity.id, identity.aliases);
+            const rawSeverity = vulnerability.database_specific?.severity;
+            const normalizedSeverity =
+              typeof rawSeverity === 'string'
+                ? rawSeverity.trim().toLowerCase()
+                : '';
+            const providerSeverity =
+              normalizedSeverity === 'moderate'
+                ? 'medium'
+                : ['critical', 'high', 'medium', 'low'].includes(
+                      normalizedSeverity
+                    )
+                  ? (normalizedSeverity as ProviderSeverity)
+                  : undefined;
+            const fixedVersions = [
+              ...new Set(
+                (vulnerability.affected ?? [])
+                  .filter((affected) => {
+                    const affectedPackage = affected.package;
+                    return (
+                      !affectedPackage ||
+                      ((!affectedPackage.ecosystem ||
+                        affectedPackage.ecosystem ===
+                          result.query.package.ecosystem) &&
+                        (!affectedPackage.name ||
+                          affectedPackage.name === result.query.package.name))
+                    );
+                  })
+                  .flatMap((affected) => affected.ranges ?? [])
+                  .flatMap((range) => range.events ?? [])
+                  .map((event) => event.fixed)
+                  .filter(
+                    (version): version is string =>
+                      typeof version === 'string' &&
+                      /^[A-Za-z0-9_.+:-]{1,80}$/u.test(version)
+                  )
+              )
+            ]
+              .sort()
+              .slice(0, 16);
+            const previous = vulnerabilities.get(identity.id);
+            const aliases = [
+              ...new Set([...(previous?.aliases ?? []), ...identity.aliases])
+            ]
+              .sort()
+              .slice(0, 32);
+            const providerSeverities = [
+              ...new Set([
+                ...(previous?.providerSeverities ?? []),
+                ...(providerSeverity ? [providerSeverity] : [])
+              ])
+            ].sort();
+            const combinedFixedVersions = [
+              ...new Set([
+                ...(previous?.fixedVersions ?? []),
+                ...fixedVersions
+              ])
+            ]
+              .sort()
+              .slice(0, 16);
+            vulnerabilities.set(identity.id, {
+              aliases,
+              providerSeverities,
+              fixedVersions: combinedFixedVersions
+            });
           }
           foundByQuery.set(queryKey, vulnerabilities);
         }
@@ -694,32 +765,39 @@ async function recomputeAdvisoryImpact(
   }
   const advisoriesFor = (
     item: DependencyIdentity | undefined
-  ): Map<string, string[]> =>
+  ): Map<string, AdvisoryEvidence> =>
     item ? (foundByQuery.get(advisoryQueryKey(item)) ?? new Map()) : new Map();
   const toImpact = (
     item: DependencyIdentity,
     advisoryId: string,
-    aliases: string[]
-  ): DependencyAdvisoryImpact =>
-    Object.freeze({
+    evidence: AdvisoryEvidence
+  ): DependencyAdvisoryImpact => {
+    const providerSeverity =
+      evidence.providerSeverities.length === 1
+        ? evidence.providerSeverities[0]
+        : undefined;
+    return Object.freeze({
       ecosystem: item.ecosystem,
       name: item.name,
       version: item.version,
       installPath: item.installPath,
       advisoryId,
-      aliases: Object.freeze(aliases)
+      aliases: Object.freeze(evidence.aliases),
+      ...(providerSeverity ? { providerSeverity } : {}),
+      fixedVersions: Object.freeze(evidence.fixedVersions)
     });
+  };
   const introduced: DependencyAdvisoryImpact[] = [];
   const fixed: DependencyAdvisoryImpact[] = [];
   for (const change of changed) {
     const oldAdvisories = advisoriesFor(change.before);
     const newAdvisories = advisoriesFor(change.after);
-    for (const [id, aliases] of newAdvisories)
+    for (const [id, evidence] of newAdvisories)
       if (!oldAdvisories.has(id) && change.after)
-        introduced.push(toImpact(change.after, id, aliases));
-    for (const [id, aliases] of oldAdvisories)
+        introduced.push(toImpact(change.after, id, evidence));
+    for (const [id, evidence] of oldAdvisories)
       if (!newAdvisories.has(id) && change.before)
-        fixed.push(toImpact(change.before, id, aliases));
+        fixed.push(toImpact(change.before, id, evidence));
   }
   const order = (
     left: DependencyAdvisoryImpact,
