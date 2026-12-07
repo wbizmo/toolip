@@ -77,7 +77,7 @@ export function buildPullRequestReview(
       // Scanner identities are stable for the same exact finding. Legacy callers without
       // an identity retain the head-specific anchor so ambiguous occurrences never collide.
       const identityVersion = validFindingId(findingId) ? 'v2:' : '';
-      const fingerprint = identityVersion
+      const fingerprint = validFindingId(findingId)
         ? findingKey(findingId)
         : createHash('sha256')
             .update(JSON.stringify([head, path, line, ruleId, severity]))
