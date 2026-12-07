@@ -126,8 +126,7 @@ describe('GitHub App PR review payload', () => {
       ruleId: 'TOOLIP-OSV-CVE-2021-44906',
       severity: 'critical' as const,
       kind: 'dependency-advisory' as const,
-      body:
-        'Toolip: critical vulnerable dependency minimist@1.2.5 (npm) at node_modules/minimist. OSV advisory CVE-2021-44906; verified fixed version(s): 0.2.4, 1.2.6. Reachability is unknown; dependency analysis is incomplete.'
+      body: 'Toolip: critical vulnerable dependency minimist@1.2.5 (npm) at node_modules/minimist. OSV advisory CVE-2021-44906; verified fixed version(s): 0.2.4, 1.2.6. Reachability is unknown; dependency analysis is incomplete.'
     };
     const result = buildPullRequestReview(
       {
@@ -150,16 +149,18 @@ describe('GitHub App PR review payload', () => {
           truncated: false,
           warnings: [],
           advisoryStatus: 'complete',
-          introducedAdvisories: [{
-            ecosystem: 'npm',
-            name: 'minimist',
-            version: '1.2.5',
-            installPath: 'node_modules/minimist',
-            advisoryId: 'CVE-2021-44906',
-            aliases: ['CVE-2021-44906'],
-            providerSeverity: 'critical',
-            fixedVersions: ['0.2.4', '1.2.6']
-          }],
+          introducedAdvisories: [
+            {
+              ecosystem: 'npm',
+              name: 'minimist',
+              version: '1.2.5',
+              installPath: 'node_modules/minimist',
+              advisoryId: 'CVE-2021-44906',
+              aliases: ['CVE-2021-44906'],
+              providerSeverity: 'critical',
+              fixedVersions: ['0.2.4', '1.2.6']
+            }
+          ],
           fixedAdvisories: []
         },
         analysisState: 'failed'
@@ -185,14 +186,16 @@ describe('GitHub App PR review payload', () => {
           ...scan.changedLineRanges,
           'package-lock.json': [{ start: 14, end: 14 }]
         },
-        inlineReviewComments: [{
-          path: 'package-lock.json',
-          line: 14,
-          ruleId: 'TOOLIP-OSV-CVE-2021-44906',
-          severity: 'critical',
-          kind: 'dependency-advisory',
-          body: 'Toolip: critical vulnerable dependency minimist@1.2.5. raw repository content'
-        }]
+        inlineReviewComments: [
+          {
+            path: 'package-lock.json',
+            line: 14,
+            ruleId: 'TOOLIP-OSV-CVE-2021-44906',
+            severity: 'critical',
+            kind: 'dependency-advisory',
+            body: 'Toolip: critical vulnerable dependency minimist@1.2.5. raw repository content'
+          }
+        ]
       },
       base,
       head
