@@ -149,7 +149,7 @@ export function buildPullRequestReview(
       comments.length +
       '; findings without a published anchor: ' +
       omitted +
-      '. No whole-project policy pass or resolved finding is asserted. Consult the protected scanner report for dependency, advisory and remediation evidence.' +
+      '. No whole-project policy pass is asserted. Findings absent from this report are not resolved unless the current exact PR diff qualifies for complete reconciliation. Consult the protected scanner report for dependency, advisory and remediation evidence.' +
       (scan.inlineReviewCommentsTruncated
         ? ' Additional anchors were truncated.'
         : '') +
