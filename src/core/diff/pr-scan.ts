@@ -63,6 +63,7 @@ export type SafeInlineReviewComment = Readonly<{
   ruleId: string;
   severity: FindingSeverity;
   body: string;
+  kind?: 'source' | 'dependency-advisory';
 }>;
 
 export type PrScanResult = Readonly<{
@@ -1263,6 +1264,7 @@ export async function scanPullRequestDiff(
         line: line ?? 0,
         ruleId,
         severity: finding.severity,
+        kind: 'source',
         // Never interpolate source text, excerpts, evidence or provider detail.
         body: `Toolip reports a ${finding.severity} security finding on this changed line. See the SARIF report for details; source evidence is intentionally omitted.`
       })
@@ -1304,6 +1306,80 @@ export async function scanPullRequestDiff(
       };
     }
   }
+  if (dependencyImpact?.advisoryStatus === 'complete') {
+    const lockfileChanges = changes.filter(
+      (change) =>
+        change.newOid &&
+        /(?:^|\\/)(?:package-lock\\.json|npm-shrinkwrap\\.json)$/iu.test(
+          change.newPath
+        )
+    );
+    for (const advisory of dependencyImpact.introducedAdvisories) {
+      if (
+        advisory.ecosystem !== 'npm' ||
+        !/^[A-Za-z0-9@_./+:-]{1,160}$/u.test(advisory.name) ||
+        !/^[A-Za-z0-9_.+:-]{1,80}$/u.test(advisory.version) ||
+        !/^[A-Za-z0-9_.:-]{1,128}$/u.test(advisory.advisoryId) ||
+        !/^[A-Za-z0-9@_./+:-]{1,512}$/u.test(advisory.installPath) ||
+        advisory.installPath.split('/').includes('..') ||
+        advisory.fixedVersions.some(
+          (version) => !/^[A-Za-z0-9_.+:-]{1,80}$/u.test(version)
+        )
+      )
+        continue;
+      const anchors: Array<{ path: string; line: number }> = [];
+      for (const change of lockfileChanges) {
+        const content = decode(change.newOid);
+        if (content === undefined) continue;
+        const line = findNpmPackageLockVersionLine(
+          content,
+          advisory.installPath,
+          advisory.version
+        );
+        if (
+          line !== undefined &&
+          lineIsChanged(changedLineRanges[change.newPath] ?? [], line)
+        )
+          anchors.push({ path: change.newPath, line });
+      }
+      // Multiple lockfiles or duplicate package paths are ambiguous. Keep the
+      // advisory in the review summary instead of guessing an anchor.
+      if (anchors.length !== 1) continue;
+      eligibleInlineReviewComments++;
+      if (inlineReviewComments.length >= maxInlineReviewComments) continue;
+      const anchor = anchors[0];
+      if (!anchor) continue;
+      const severity = advisory.providerSeverity ?? 'info';
+      const fixed = advisory.fixedVersions.length
+        ? advisory.fixedVersions.join(', ')
+        : 'none supplied';
+      inlineReviewComments.push(
+        Object.freeze({
+          path: anchor.path,
+          line: anchor.line,
+          ruleId: 'TOOLIP-OSV-' + advisory.advisoryId.toUpperCase(),
+          severity,
+          kind: 'dependency-advisory',
+          body:
+            'Toolip: ' +
+            severity +
+            ' vulnerable dependency ' +
+            advisory.name +
+            '@' +
+            advisory.version +
+            ' (' +
+            advisory.ecosystem +
+            ') at ' +
+            advisory.installPath +
+            '. OSV advisory ' +
+            advisory.advisoryId +
+            '; verified fixed version(s): ' +
+            fixed +
+            '. Reachability is unknown; dependency analysis is incomplete.'
+        })
+      );
+    }
+  }
   if (dependencyImpact?.state === 'incomplete')
     reasons.add('dependency-impact-comparison-incomplete');
   if (dependencyImpact?.advisoryStatus === 'not-recomputed')
@@ -1329,6 +1405,102 @@ export async function scanPullRequestDiff(
     analysisState: reasons.size > 0 ? 'failed' : 'partial',
     reasons: Object.freeze([...reasons].sort())
   });
+}
+
+/**
+ * Return a package-lock version line only when the committed JSON entry, its
+ * unique textual object and the exact version agree. Ambiguous/minified
+ * structures are still eligible only when the verified token is on a changed
+ * line; unsupported layouts safely fall back to the PR summary.
+ */
+function findNpmPackageLockVersionLine(
+  text: string,
+  installPath: string,
+  version: string
+): number | undefined {
+  let document: unknown;
+  try {
+    document = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (
+    !document ||
+    typeof document !== 'object' ||
+    Array.isArray(document) ||
+    !('packages' in document)
+  )
+    return undefined;
+  const packages = document.packages;
+  if (!packages || typeof packages !== 'object' || Array.isArray(packages))
+    return undefined;
+  if (!Object.hasOwn(packages, installPath)) return undefined;
+  const entry = (packages as Record<string, unknown>)[installPath];
+  if (
+    !entry ||
+    typeof entry !== 'object' ||
+    Array.isArray(entry) ||
+    !('version' in entry) ||
+    entry.version !== version
+  )
+    return undefined;
+
+  const encodedPath = JSON.stringify(installPath);
+  const keyStart = text.indexOf(encodedPath);
+  if (
+    keyStart < 0 ||
+    text.indexOf(encodedPath, keyStart + encodedPath.length) >= 0
+  )
+    return undefined;
+  let before = keyStart - 1;
+  while (before >= 0 && /\\s/u.test(text[before] ?? '')) before--;
+  let afterKey = keyStart + encodedPath.length;
+  while (afterKey < text.length && /\\s/u.test(text[afterKey] ?? '')) afterKey++;
+  if (
+    !['{', ','].includes(text[before] ?? '') ||
+    text[afterKey] !== ':'
+  )
+    return undefined;
+  afterKey++;
+  while (afterKey < text.length && /\\s/u.test(text[afterKey] ?? '')) afterKey++;
+  const objectStart = afterKey;
+  if (text[objectStart] !== '{') return undefined;
+
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  let objectEnd = -1;
+  for (let index = objectStart; index < text.length; index++) {
+    const char = text[index] ?? '';
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (char === '\\\\') escaped = true;
+      else if (char === '"') inString = false;
+      continue;
+    }
+    if (char === '"') inString = true;
+    else if (char === '{') depth++;
+    else if (char === '}') {
+      depth--;
+      if (depth === 0) {
+        objectEnd = index + 1;
+        break;
+      }
+    }
+  }
+  if (objectEnd < 0) return undefined;
+  const objectText = text.slice(objectStart, objectEnd);
+  const versionProperties = [
+    ...objectText.matchAll(/"version"\\s*:\\s*"([^"\\\\]*)"/gu)
+  ];
+  if (
+    versionProperties.length !== 1 ||
+    versionProperties[0]?.[1] !== version ||
+    versionProperties[0].index === undefined
+  )
+    return undefined;
+  const tokenOffset = objectStart + versionProperties[0].index;
+  return text.slice(0, tokenOffset).split('\\n').length;
 }
 
 /** O(log H) lookup over the sorted zero-context hunk ranges for one path. */
