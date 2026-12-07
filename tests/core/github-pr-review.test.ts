@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildPullRequestReview } from '../../src/core/github/pr-review.js';
 import type { PrScanResult } from '../../src/core/diff/pr-scan.js';
@@ -54,6 +55,56 @@ describe('GitHub App PR review payload', () => {
     });
     expect(result.comments[0]?.body).not.toContain('@example');
     expect(result.body).toContain('partial');
+  });
+  it('keeps scanner finding identity stable across PR heads and enables only complete-diff reconciliation', () => {
+    const finding = {
+      id: 'typescript-ast:src/a.ts:3:1',
+      ruleId: 'TLP-AST-001',
+      title: 'Unsafe operation',
+      category: 'code',
+      severity: 'high' as const,
+      confidence: 'high' as const,
+      message: 'Unsafe operation',
+      source: 'typescript-ast',
+      location: { file: 'src/a.ts', line: 3, column: 1 }
+    };
+    const inline = {
+      path: 'src/a.ts',
+      line: 3,
+      ruleId: finding.ruleId,
+      severity: finding.severity,
+      body: 'redacted',
+      findingId: finding.id
+    };
+    const complete = { ...scan, introduced: [finding], inlineReviewComments: [inline] };
+    const first = buildPullRequestReview(complete, base, head);
+    const nextHead = 'c'.repeat(40);
+    const next = buildPullRequestReview(
+      { ...complete, headCommit: nextHead },
+      base,
+      nextHead
+    );
+    expect(first.reconcileAbsent).toBe(true);
+    expect(next.comments[0]?.body).toBe(first.comments[0]?.body);
+    const expectedKey = createHash('sha256').update(finding.id).digest('hex');
+    expect(first.activeFindingKeys).toEqual([expectedKey]);
+    const fixed = buildPullRequestReview(
+      { ...complete, introduced: [], inlineReviewComments: [] },
+      base,
+      head
+    );
+    expect(fixed.reconcileAbsent).toBe(true);
+    expect(fixed.activeFindingKeys).toEqual([]);
+    const incomplete = buildPullRequestReview(
+      {
+        ...complete,
+        coverage: 'incomplete',
+        reasons: ['provider-unavailable']
+      },
+      base,
+      head
+    );
+    expect(incomplete.reconcileAbsent).toBe(false);
   });
   it('refuses mismatched immutable revisions', () => {
     expect(() => buildPullRequestReview(scan, 'c'.repeat(40), head)).toThrow();
