@@ -1449,8 +1449,7 @@ function skipJsonValue(text: string, start: number): number {
   if (first === '"') return readJsonStringToken(text, start)?.end ?? -1;
   if (first !== '{' && first !== '[') {
     let index = start;
-    while (index < text.length && !/[\s,}\]]/u.test(text[index] ?? ''))
-      index++;
+    while (index < text.length && !/[\s,}\]]/u.test(text[index] ?? '')) index++;
     return index;
   }
   const closers: string[] = [];
@@ -1552,7 +1551,10 @@ function indexNpmPackageLockVersionLines(
     packageObjectStart,
     (installPath, valueStart) => {
       pathCounts.set(installPath, (pathCounts.get(installPath) ?? 0) + 1);
-      if (text[valueStart] !== '{' || !Object.hasOwn(parsedPackageMap, installPath))
+      if (
+        text[valueStart] !== '{' ||
+        !Object.hasOwn(parsedPackageMap, installPath)
+      )
         return;
       const entry = parsedPackageMap[installPath];
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return;
