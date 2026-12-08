@@ -23,6 +23,8 @@ export type PullRequestReview = {
   reconcileAbsent?: boolean;
   /** Hashes of stable finding identities in the exact current PR diff. */
   activeFindingKeys?: string[];
+  /** Exact dependency advisory identities proven fixed by complete graph and OSV evidence. */
+  resolvedFindingKeys?: string[];
 };
 /** A PR review describes diff-only evidence; it is never a whole-project policy pass. */
 export function buildPullRequestReview(
@@ -54,6 +56,54 @@ export function buildPullRequestReview(
         createHash('sha256').update(identity).digest('hex')
       ))].sort()
     : [];
+  const dependencyImpact = scan.dependencyImpact;
+  const resolvedAdvisories =
+    dependencyImpact?.state === 'complete' &&
+    dependencyImpact.advisoryStatus === 'complete'
+      ? dependencyImpact.fixedAdvisories.flatMap((advisory) => {
+          if (
+            advisory.ecosystem !== 'npm' ||
+            !/^[A-Za-z0-9@_./+:-]{1,160}$/u.test(advisory.name) ||
+            !/^[A-Za-z0-9@_./:+-]{1,512}$/u.test(advisory.installPath) ||
+            advisory.installPath.split('/').includes('..') ||
+            !/^[A-Za-z0-9_.:-]{1,128}$/u.test(advisory.advisoryId) ||
+            advisory.fixedVersions.length === 0 ||
+            advisory.fixedVersions.some((version) =>
+              !/^[A-Za-z0-9_.+:-]{1,80}$/u.test(version)
+            )
+          )
+            return [];
+          const change = dependencyImpact.versionChanged.find(
+            (candidate) =>
+              candidate.before.ecosystem === advisory.ecosystem &&
+              candidate.before.name === advisory.name &&
+              candidate.before.installPath === advisory.installPath &&
+              candidate.before.version === advisory.version &&
+              candidate.before.resolutionConfidence === 'lockfile' &&
+              candidate.after.resolutionConfidence === 'lockfile' &&
+              advisory.fixedVersions.includes(candidate.after.version)
+          );
+          if (!change) return [];
+          const identity = createHash('sha256')
+            .update(JSON.stringify([
+              'dependency-advisory',
+              advisory.ecosystem,
+              advisory.name,
+              advisory.installPath,
+              advisory.advisoryId.toUpperCase()
+            ]))
+            .digest('hex');
+          return [{
+            advisory,
+            before: change.before.version,
+            after: change.after.version,
+            key: createHash('sha256').update(identity).digest('hex')
+          }];
+        })
+      : [];
+  const resolvedFindingKeys = [
+    ...new Set(resolvedAdvisories.map((item) => item.key))
+  ].sort();
   for (const finding of scan.inlineReviewComments) {
     const { path, line, ruleId, severity, kind, body } = finding;
     if (comments.length >= 25) break;
@@ -149,6 +199,20 @@ export function buildPullRequestReview(
           ['critical', 'high', 'medium', 'low'].includes(a.providerSeverity))
     )
     .slice(0, 10);
+  const resolvedAdvisoryText = resolvedAdvisories.length
+    ? '\n\nVerified fixed dependency advisory evidence (complete base/head dependency inventories and OSV comparison):\n' +
+      resolvedAdvisories
+        .map(({ advisory, before, after }) =>
+          ' - npm ' +
+          String.fromCharCode(96) + advisory.name + String.fromCharCode(96) +
+          ' at ' + String.fromCharCode(96) + advisory.installPath + String.fromCharCode(96) +
+          ' changed from ' + String.fromCharCode(96) + before + String.fromCharCode(96) +
+          ' to ' + String.fromCharCode(96) + after + String.fromCharCode(96) +
+          '; OSV advisory ' + String.fromCharCode(96) + advisory.advisoryId + String.fromCharCode(96) +
+          ' lists the new version as fixed.'
+        )
+        .join('\n')
+    : '';
   const advisoryText = advisories.length
     ? '\n\nIntroduced advisory evidence (OSV matched exact resolved versions; reachability is not established):\n' +
       advisories
@@ -209,17 +273,22 @@ export function buildPullRequestReview(
       comments.length +
       '; findings or advisories without a published anchor: ' +
       omitted +
-      '. No whole-project policy pass or resolved finding is asserted. Consult the protected scanner report for dependency, advisory and remediation evidence.' +
+      '. No whole-project policy pass is asserted. ' +
+      (resolvedAdvisories.length
+        ? 'The specific dependency advisory fix evidence below may resolve only its matching prior thread.'
+        : 'No resolved finding is asserted.') +
+      ' Consult the protected scanner report for dependency, advisory and remediation evidence.' +
       (scan.inlineReviewCommentsTruncated
         ? ' Additional anchors were truncated.'
         : '') +
-      advisoryText,
+      advisoryText + resolvedAdvisoryText,
     reconcileAbsent:
       identityCoverageComplete &&
       scan.coverage === 'diff-only' &&
       scan.analysisState === 'partial' &&
       scan.reasons.length === 0 &&
       !scan.inlineReviewCommentsTruncated,
-    activeFindingKeys
+    activeFindingKeys,
+    resolvedFindingKeys
   };
 }
