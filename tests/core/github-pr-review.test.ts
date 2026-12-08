@@ -263,7 +263,7 @@ describe('GitHub App PR review payload', () => {
 
     const duplicatedChanges = [
       ...impact.versionChanged,
-      impact.versionChanged[0]!
+      ...impact.versionChanged
     ];
     const ambiguousResult = buildPullRequestReview(
       {
