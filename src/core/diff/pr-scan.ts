@@ -64,6 +64,8 @@ export type SafeInlineReviewComment = Readonly<{
   severity: FindingSeverity;
   body: string;
   kind?: 'source' | 'dependency-advisory';
+  /** Internal stable evidence key; never included in GitHub text. */
+  findingId?: string;
 }>;
 
 export type PrScanResult = Readonly<{
@@ -87,6 +89,10 @@ export type PrScanResult = Readonly<{
   coverage: 'diff-only' | 'incomplete';
   analysisState: 'partial' | 'failed';
   reasons: readonly string[];
+  /** Stable identities for all introduced findings when the scan can disambiguate them. */
+  reconciliationFindingKeys?: readonly string[];
+  /** False when any introduced finding occurrence cannot be matched unambiguously. */
+  reconciliationIdentityComplete?: boolean;
 }>;
 
 export type DependencyGraphImpact = Readonly<{
@@ -986,6 +992,82 @@ function scanText(filePath: string, content: string): Finding[] {
  * baseline. Scope is deliberately always partial: unaffected repository paths,
  * dependency graph impacts, and specialized non-source analyzers are unknown.
  */
+function stableFindingEvidenceKey(finding: Finding, path: string): string | undefined {
+  const items = finding.evidence ?? [];
+  if (items.length === 0 || items.length > 20) return undefined;
+  const evidence = items
+    .map((item) => item.summary)
+    .filter((summary): summary is string =>
+      typeof summary === 'string' &&
+      summary.length > 0 &&
+      summary.length <= 512 &&
+      !/[\u0000-\u001f\u007f]/u.test(summary)
+    )
+    .sort();
+  if (
+    evidence.length === 0 ||
+    !/^[A-Za-z0-9_.:-]{1,128}$/u.test(finding.ruleId) ||
+    finding.title.length > 512 ||
+    finding.category.length > 128
+  )
+    return undefined;
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        finding.ruleId,
+        path,
+        finding.title,
+        finding.category,
+        evidence
+      ])
+    )
+    .digest('hex');
+}
+
+/** Identify only source findings with unique, bounded evidence within this scan. */
+export function identifyPrFindingOccurrences(findings: readonly Finding[]): {
+  keys: readonly string[];
+  byFinding: ReadonlyMap<Finding, string>;
+  complete: boolean;
+} {
+  if (findings.length > 20_000)
+    return { keys: [], byFinding: new Map(), complete: false };
+  const candidates = new Map<Finding, string | undefined>();
+  const counts = new Map<string, number>();
+  for (const finding of findings) {
+    const path = finding.location?.file?.replaceAll('\\', '/');
+    const identity = path ? stableFindingEvidenceKey(finding, path) : undefined;
+    candidates.set(finding, identity);
+    if (identity) counts.set(identity, (counts.get(identity) ?? 0) + 1);
+  }
+  const byFinding = new Map<Finding, string>();
+  for (const [finding, identity] of candidates)
+    if (identity && counts.get(identity) === 1) byFinding.set(finding, identity);
+  const keys = [...byFinding.values()].sort();
+  return {
+    keys: Object.freeze(keys),
+    byFinding,
+    complete:
+      findings.length <= 20_000 &&
+      keys.length === findings.length &&
+      new Set(keys).size === keys.length
+  };
+}
+
+function dependencyFindingEvidenceKey(advisory: DependencyAdvisoryImpact): string {
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        'dependency-advisory',
+        advisory.ecosystem,
+        advisory.name,
+        advisory.installPath,
+        advisory.advisoryId.toUpperCase()
+      ])
+    )
+    .digest('hex');
+}
+
 export async function scanPullRequestDiff(
   root: string,
   base: string,
@@ -1236,6 +1318,10 @@ export async function scanPullRequestDiff(
     [...current.keys()].filter((key) => baseline.has(key)).length +
     executionUnchanged;
   const changedLineRanges = parseChangedLineRanges(lineOutput);
+  const sourceIdentities = identifyPrFindingOccurrences(introduced);
+  const sourceIdentityByFinding = sourceIdentities.byFinding;
+  const sourceFindingKeys = [...sourceIdentities.keys];
+  const sourceIdentityComplete = sourceIdentities.complete;
   const inlineReviewComments: SafeInlineReviewComment[] = [];
   let eligibleInlineReviewComments = 0;
   for (const finding of introduced) {
@@ -1265,6 +1351,9 @@ export async function scanPullRequestDiff(
         ruleId,
         severity: finding.severity,
         kind: 'source',
+        ...(sourceIdentityByFinding.get(finding)
+          ? { findingId: sourceIdentityByFinding.get(finding) }
+          : {}),
         // Never interpolate source text, excerpts, evidence or provider detail.
         body: `Toolip reports a ${finding.severity} security finding on this changed line. See the SARIF report for details; source evidence is intentionally omitted.`
       })
@@ -1305,6 +1394,14 @@ export async function scanPullRequestDiff(
         fixedAdvisories: []
       };
     }
+  }
+  const advisoryIdentityCounts = new Map<string, number>();
+  for (const advisory of dependencyImpact?.introducedAdvisories ?? []) {
+    const identity = dependencyFindingEvidenceKey(advisory);
+    advisoryIdentityCounts.set(
+      identity,
+      (advisoryIdentityCounts.get(identity) ?? 0) + 1
+    );
   }
   if (dependencyImpact?.advisoryStatus === 'complete') {
     const lockfileChanges = changes.filter(
@@ -1363,6 +1460,9 @@ export async function scanPullRequestDiff(
           ruleId: 'TOOLIP-OSV-' + advisory.advisoryId.toUpperCase(),
           severity,
           kind: 'dependency-advisory',
+          ...(advisoryIdentityCounts.get(dependencyFindingEvidenceKey(advisory)) === 1
+            ? { findingId: dependencyFindingEvidenceKey(advisory) }
+            : {}),
           body:
             'Toolip: ' +
             severity +
@@ -1389,6 +1489,30 @@ export async function scanPullRequestDiff(
     reasons.add('dependency-advisory-impact-not-recomputed');
   else if (dependencyImpact?.advisoryStatus === 'incomplete')
     reasons.add('dependency-advisory-impact-incomplete');
+  const advisoryRecords = dependencyImpact?.introducedAdvisories ?? [];
+  const advisoryCounts = new Map<string, number>();
+  for (const advisory of advisoryRecords) {
+    const identity = dependencyFindingEvidenceKey(advisory);
+    advisoryCounts.set(identity, (advisoryCounts.get(identity) ?? 0) + 1);
+  }
+  const dependencyIdentityComplete =
+    !dependencyGraphChanged ||
+    (dependencyImpact?.state === 'complete' &&
+      dependencyImpact.advisoryStatus === 'complete');
+  const allReconciliationKeys = [
+    ...sourceFindingKeys,
+    ...[...advisoryCounts]
+      .filter(([, count]) => count === 1)
+      .map(([identity]) => identity)
+  ].sort();
+  const reconciliationIdentityComplete =
+    sourceIdentityComplete &&
+    dependencyIdentityComplete &&
+    [...advisoryCounts.values()].every((count) => count === 1) &&
+    allReconciliationKeys.length <= 20_000;
+  const reconciliationFindingKeys = reconciliationIdentityComplete
+    ? allReconciliationKeys
+    : [];
   return Object.freeze({
     base,
     head,
@@ -1406,7 +1530,9 @@ export async function scanPullRequestDiff(
     ...(executionGraph ? { executionGraph } : {}),
     coverage: reasons.size > 0 ? 'incomplete' : 'diff-only',
     analysisState: reasons.size > 0 ? 'failed' : 'partial',
-    reasons: Object.freeze([...reasons].sort())
+    reasons: Object.freeze([...reasons].sort()),
+    reconciliationFindingKeys: Object.freeze(reconciliationFindingKeys),
+    reconciliationIdentityComplete
   });
 }
 

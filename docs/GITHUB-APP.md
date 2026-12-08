@@ -127,10 +127,20 @@ only safe changed-line anchors; independently verified positive findings remain
 publishable when another analysis path makes overall coverage incomplete. The
 review remains explicitly failed or partial and never claims a whole-project
 pass or resolves prior findings in that state. App-authored threads are
-reconciled using authenticated App bot identity and exact head/line markers.
-Ambiguous findings across revisions receive a new verified anchor rather than
-editing a different thread. Human comments are not edited or deleted. Missing
-evidence is not resolved.
+reconciled only after GitHub confirms the authenticated App identity. Stable
+finding keys use the rule, repository path and bounded redacted evidence summary;
+they do not use source line or column numbers. Repeated identical evidence is
+ambiguous, so those comments keep head-bound anchors and the scan cannot resolve
+absent threads. A complete, non-truncated exact diff scan may mark an absent
+versioned App thread as no longer detected in that PR diff. It also restores a
+previously resolved App thread when the same finding returns without an inline
+anchor or beyond the 25-comment inline limit. Threads with replies are left
+untouched. Human comments are never edited or deleted, and incomplete scans,
+provider failures, truncated results or missing identity evidence never resolve
+findings. Per delivery, reconciliation reads at most 200 comments and performs
+at most 25 anchored thread edits, 25 resolution/restoration edits and one bounded review publication. The summary reports any resolution edits omitted at the limit. Local
+matching is expected O(F + C) time and O(F + C) additional space for F scan
+findings and C stored App comments.
 
 Dependency advisory counts are separate from source findings. Summaries identify
 the exact resolved package version that OSV matched as affected, include a

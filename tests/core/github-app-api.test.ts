@@ -666,3 +666,188 @@ describe('opt-in GitHub App review publisher', () => {
     expect(requests).toBe(2);
   });
 });
+
+describe('safe PR finding reconciliation lifecycle', () => {
+  const pr: GitHubAppScanWork = {
+    ...work,
+    kind: 'pull-request',
+    baseRevision: 'b'.repeat(40),
+    pullRequestNumber: 7,
+    headRepositoryId: 456
+  };
+  const opted = { ...repository, pullRequestReview: true };
+
+  it('restores active resolved threads, resolves absent findings and preserves human-authored comments', async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const f = 'f'.repeat(64);
+    const e = 'e'.repeat(64);
+    const g = 'g'.repeat(64);
+    const review = {
+      commit_id: pr.revision!,
+      event: 'COMMENT' as const,
+      body: 'Partial diff only',
+      comments: [{
+        path: 'src/a.ts',
+        line: 4,
+        side: 'RIGHT' as const,
+        body: 'Toolip finding\n\n<!-- toolip-finding:v2:' + f + ' -->'
+      }],
+      reconcileAbsent: true,
+      activeFindingKeys: [f, g]
+    };
+    const client = new GitHubAppApiClient({
+      appId: '12345',
+      privateKey,
+      now: () => now,
+      fetchImplementation: async (input, init = {}) => {
+        const url = String(input);
+        requests.push({ url, init });
+        if (url.endsWith('/access_tokens'))
+          return response({
+            token: installationToken,
+            expires_at: '2026-11-07T01:00:00.000Z',
+            repository_selection: 'selected',
+            repositories: [{ id: 123 }],
+            permissions: { pull_requests: 'write' }
+          }, 201);
+        if (url.endsWith('/app'))
+          return response({ id: 12345, slug: 'toolip-security' }, 200);
+        if (url.includes('/comments?'))
+          return response([
+            {
+              id: 21,
+              user: { login: 'human', type: 'User' },
+              body: '<!-- toolip-finding:v2:' + f + ' -->',
+              path: 'src/a.ts'
+            },
+            {
+              id: 22,
+              user: { login: 'toolip-security[bot]', type: 'Bot' },
+              body: 'resolved old anchor\n\n<!-- toolip-resolved-at:old -->\n\n<!-- toolip-finding:v2:' + f + ' -->',
+              path: 'src/a.ts'
+            },
+            {
+              id: 23,
+              user: { login: 'toolip-security[bot]', type: 'Bot' },
+              body: 'stale <!-- toolip-finding:v2:' + e + ' -->',
+              path: 'src/old.ts'
+            },
+            {
+              id: 24,
+              user: { login: 'toolip-security[bot]', type: 'Bot' },
+              body: 'resolved unanchored thread\n\n<!-- toolip-resolved-at:old -->\n\n<!-- toolip-finding:v2:' + g + ' -->',
+              path: 'src/unanchored.ts'
+            }
+          ], 200);
+        if (init.method === 'GET')
+          return response({
+            number: pr.pullRequestNumber,
+            state: 'open',
+            draft: false,
+            base: { sha: pr.baseRevision, repo: { id: 123 } },
+            head: { sha: pr.revision, repo: { id: 456 } }
+          }, 200);
+        return response({ id: 1 }, init.method === 'PATCH' ? 200 : 201);
+      }
+    });
+
+    expect(
+      await client.publishPullRequestReview(
+        pr,
+        opted,
+        review,
+        async () => true
+      )
+    ).toBe('published');
+
+    const patches = requests.filter((request) => request.init.method === 'PATCH');
+    expect(patches.map((request) => request.url)).toEqual([
+      'https://api.github.com/repos/acme/service/pulls/comments/22',
+      'https://api.github.com/repos/acme/service/pulls/comments/23',
+      'https://api.github.com/repos/acme/service/pulls/comments/24'
+    ]);
+    expect(JSON.parse(String(patches[0]?.init.body)).body).not.toContain(
+      '<!-- toolip-resolved-at:'
+    );
+    expect(JSON.parse(String(patches[1]?.init.body)).body).toContain(
+      'complete current PR diff'
+    );
+    expect(JSON.parse(String(patches[2]?.init.body)).body).toContain(
+      'No safe inline anchor is available'
+    );
+    expect(requests.some((request) => request.url.endsWith('/comments/21'))).toBe(false);
+    const publication = JSON.parse(String(requests.at(-1)?.init.body));
+    expect(publication).not.toHaveProperty('reconcileAbsent');
+    expect(publication).not.toHaveProperty('activeFindingKeys');
+    expect(publication.body).toContain('Newly resolved absent App-owned threads: 1');
+    expect(publication.body).toContain('previously resolved active threads restored: 1');
+  });
+
+  it('keeps human-replied App threads untouched', async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const identity = 'd'.repeat(64);
+    const client = new GitHubAppApiClient({
+      appId: '12345',
+      privateKey,
+      now: () => now,
+      fetchImplementation: async (input, init = {}) => {
+        const url = String(input);
+        requests.push({ url, init });
+        if (url.endsWith('/access_tokens'))
+          return response({
+            token: installationToken,
+            expires_at: '2026-11-07T01:00:00.000Z',
+            repository_selection: 'selected',
+            repositories: [{ id: 123 }],
+            permissions: { pull_requests: 'write' }
+          }, 201);
+        if (url.endsWith('/app'))
+          return response({ id: 12345, slug: 'toolip-security' }, 200);
+        if (url.includes('/comments?'))
+          return response([
+            {
+              id: 30,
+              user: { login: 'toolip-security[bot]', type: 'Bot' },
+              body: 'old <!-- toolip-finding:v2:' + identity + ' -->',
+              path: 'src/a.ts'
+            },
+            {
+              id: 31,
+              in_reply_to_id: 30,
+              user: { login: 'human', type: 'User' },
+              body: 'Please explain this finding.',
+              path: 'src/a.ts'
+            }
+          ], 200);
+        if (init.method === 'GET')
+          return response({
+            number: pr.pullRequestNumber,
+            state: 'open',
+            draft: false,
+            base: { sha: pr.baseRevision, repo: { id: 123 } },
+            head: { sha: pr.revision, repo: { id: 456 } }
+          }, 200);
+        return response({ id: 1 }, init.method === 'PATCH' ? 200 : 201);
+      }
+    });
+    await client.publishPullRequestReview(
+      pr,
+      opted,
+      {
+        commit_id: pr.revision!,
+        event: 'COMMENT',
+        body: 'Complete diff',
+        comments: [{
+          path: 'src/a.ts',
+          line: 4,
+          side: 'RIGHT',
+          body: 'current <!-- toolip-finding:v2:' + identity + ' -->'
+        }],
+        reconcileAbsent: true,
+        activeFindingKeys: [identity]
+      },
+      async () => true
+    );
+    expect(requests.some((request) => request.url.endsWith('/comments/30'))).toBe(false);
+  });
+});
