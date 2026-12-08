@@ -455,9 +455,8 @@ export class GitHubAppApiClient {
       if (list.length < 25) break;
       if (page === 8) throw new Error('github-review-pagination-incomplete');
     }
-    for (const id of repliedTo)
-      for (const [identity, comment] of existing)
-        if (comment.id === id) existing.delete(identity);
+    for (const [identity, comment] of existing)
+      if (repliedTo.has(comment.id)) existing.delete(identity);
     if (!(await claim())) return 'duplicate';
     let writeAttempted = false;
     try {
