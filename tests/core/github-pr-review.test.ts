@@ -245,7 +245,7 @@ describe('GitHub App PR review payload', () => {
     expect(result.body).toContain('Verified fixed dependency advisory evidence');
     expect(result.body).toContain('changed from `1.2.5` to `1.2.6`');
     expect(result.body).toContain('No whole-project policy pass is asserted.');
-    expect(result.body).toContain('No resolved finding is asserted.');
+    expect(result.body).toContain('specific dependency advisory fix evidence below may resolve only its matching prior thread.');
   });
 
   it('rejects dependency inline text that does not match the reviewed evidence format', () => {
