@@ -866,6 +866,84 @@ describe('safe PR finding reconciliation lifecycle', () => {
     expect(requests.some((request) => request.url.endsWith('/comments/43'))).toBe(false);
   });
 
+  it('resolves only explicitly verified dependency advisory threads when broader diff analysis is incomplete', async () => {
+    const requests: Array<{ url: string; init: RequestInit }> = [];
+    const fixed = 'a'.repeat(64);
+    const unrelated = 'b'.repeat(64);
+    const client = new GitHubAppApiClient({
+      appId: '12345',
+      privateKey,
+      now: () => now,
+      fetchImplementation: async (input, init = {}) => {
+        const url = String(input);
+        requests.push({ url, init });
+        if (url.endsWith('/access_tokens'))
+          return response({
+            token: installationToken,
+            expires_at: '2026-11-07T01:00:00.000Z',
+            repository_selection: 'selected',
+            repositories: [{ id: 123 }],
+            permissions: { pull_requests: 'write' }
+          }, 201);
+        if (url.endsWith('/app'))
+          return response({ id: 12345, slug: 'toolip-security' }, 200);
+        if (url.includes('/comments?'))
+          return response([
+            {
+              id: 41,
+              user: { login: 'toolip-security[bot]', type: 'Bot' },
+              body: 'vulnerable advisory <!-- toolip-finding:v2:' + fixed + ' -->',
+              path: 'package-lock.json'
+            },
+            {
+              id: 42,
+              user: { login: 'toolip-security[bot]', type: 'Bot' },
+              body: 'unrelated finding <!-- toolip-finding:v2:' + unrelated + ' -->',
+              path: 'src/a.ts'
+            },
+            {
+              id: 43,
+              user: { login: 'human', type: 'User' },
+              body: 'human comment',
+              path: 'src/a.ts'
+            }
+          ], 200);
+        if (init.method === 'GET')
+          return response({
+            number: pr.pullRequestNumber,
+            state: 'open',
+            draft: false,
+            base: { sha: pr.baseRevision, repo: { id: 123 } },
+            head: { sha: pr.revision, repo: { id: 456 } }
+          }, 200);
+        return response({ id: 1 }, init.method === 'PATCH' ? 200 : 201);
+      }
+    });
+    await client.publishPullRequestReview(pr, opted, {
+      commit_id: pr.revision ?? '',
+      event: 'COMMENT',
+      body: 'Dependency graph is complete; other PR analysis is incomplete.',
+      comments: [],
+      reconcileAbsent: false,
+      activeFindingKeys: [],
+      resolvedFindingKeys: [fixed]
+    }, async () => true);
+    const patches = requests.filter((request) => request.init.method === 'PATCH');
+    expect(patches.map((request) => request.url)).toEqual([
+      'https://api.github.com/repos/acme/service/pulls/comments/41'
+    ]);
+    const resolved = JSON.parse(String(patches[0]?.init.body)).body as string;
+    expect(resolved).toContain('verified this dependency advisory is fixed');
+    expect(resolved).toContain(pr.revision);
+    const publication = JSON.parse(String(requests.at(-1)?.init.body));
+    expect(publication.comments).toEqual([]);
+    expect(publication.body).toContain('Verified and resolved matching dependency advisory thread(s): 1');
+    expect(publication.body).toContain('No unrelated absent finding was resolved.');
+    expect(publication).not.toHaveProperty('resolvedFindingKeys');
+    expect(requests.some((request) => request.url.endsWith('/comments/42'))).toBe(false);
+    expect(requests.some((request) => request.url.endsWith('/comments/43'))).toBe(false);
+  });
+
   it('keeps human-replied App threads untouched', async () => {
     const requests: Array<{ url: string; init: RequestInit }> = [];
     const identity = 'd'.repeat(64);
