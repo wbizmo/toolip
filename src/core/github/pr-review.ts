@@ -48,13 +48,17 @@ export function buildPullRequestReview(
     identityKeys.length <= 20_000 &&
     identitySet.size === identityKeys.length &&
     identityKeys.every((key) => /^[a-f0-9]{64}$/u.test(key)) &&
-    scan.inlineReviewComments.every(
-      (comment) => Boolean(comment.findingId && identitySet.has(comment.findingId))
+    scan.inlineReviewComments.every((comment) =>
+      Boolean(comment.findingId && identitySet.has(comment.findingId))
     );
   const activeFindingKeys = identityCoverageComplete
-    ? [...new Set(identityKeys.map((identity) =>
-        createHash('sha256').update(identity).digest('hex')
-      ))].sort()
+    ? [
+        ...new Set(
+          identityKeys.map((identity) =>
+            createHash('sha256').update(identity).digest('hex')
+          )
+        )
+      ].sort()
     : [];
   const dependencyImpact = scan.dependencyImpact;
   const resolvedAdvisories =
@@ -68,8 +72,8 @@ export function buildPullRequestReview(
             advisory.installPath.split('/').includes('..') ||
             !/^[A-Za-z0-9_.:-]{1,128}$/u.test(advisory.advisoryId) ||
             advisory.fixedVersions.length === 0 ||
-            advisory.fixedVersions.some((version) =>
-              !/^[A-Za-z0-9_.+:-]{1,80}$/u.test(version)
+            advisory.fixedVersions.some(
+              (version) => !/^[A-Za-z0-9_.+:-]{1,80}$/u.test(version)
             )
           )
             return [];
@@ -100,9 +104,7 @@ export function buildPullRequestReview(
               advisory,
               before: change.before.version,
               after: change.after.version,
-              key: createHash('sha256')
-                .update(identity)
-                .digest('hex')
+              key: createHash('sha256').update(identity).digest('hex')
             }
           ];
         })
@@ -147,7 +149,14 @@ export function buildPullRequestReview(
       ? createHash('sha256').update(stableIdentity).digest('hex')
       : createHash('sha256')
           .update(
-            JSON.stringify([head, path, line, ruleId, severity, kind ?? 'source'])
+            JSON.stringify([
+              head,
+              path,
+              line,
+              ruleId,
+              severity,
+              kind ?? 'source'
+            ])
           )
           .digest('hex');
     const marker = (stableIdentity ? 'v2:' : '') + fingerprint;
@@ -208,14 +217,29 @@ export function buildPullRequestReview(
   const resolvedAdvisoryText = resolvedAdvisories.length
     ? '\n\nVerified fixed dependency advisory evidence (complete base/head dependency inventories and OSV comparison):\n' +
       resolvedAdvisories
-        .map(({ advisory, before, after }) =>
-          ' - npm ' +
-          String.fromCharCode(96) + advisory.name + String.fromCharCode(96) +
-          ' at ' + String.fromCharCode(96) + advisory.installPath + String.fromCharCode(96) +
-          ' changed from ' + String.fromCharCode(96) + before + String.fromCharCode(96) +
-          ' to ' + String.fromCharCode(96) + after + String.fromCharCode(96) +
-          '; OSV advisory ' + String.fromCharCode(96) + advisory.advisoryId + String.fromCharCode(96) +
-          ' lists the new version as fixed.'
+        .map(
+          ({ advisory, before, after }) =>
+            ' - npm ' +
+            String.fromCharCode(96) +
+            advisory.name +
+            String.fromCharCode(96) +
+            ' at ' +
+            String.fromCharCode(96) +
+            advisory.installPath +
+            String.fromCharCode(96) +
+            ' changed from ' +
+            String.fromCharCode(96) +
+            before +
+            String.fromCharCode(96) +
+            ' to ' +
+            String.fromCharCode(96) +
+            after +
+            String.fromCharCode(96) +
+            '; OSV advisory ' +
+            String.fromCharCode(96) +
+            advisory.advisoryId +
+            String.fromCharCode(96) +
+            ' lists the new version as fixed.'
         )
         .join('\n')
     : '';
@@ -287,7 +311,8 @@ export function buildPullRequestReview(
       (scan.inlineReviewCommentsTruncated
         ? ' Additional anchors were truncated.'
         : '') +
-      advisoryText + resolvedAdvisoryText,
+      advisoryText +
+      resolvedAdvisoryText,
     reconcileAbsent:
       identityCoverageComplete &&
       scan.coverage === 'diff-only' &&
