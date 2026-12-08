@@ -61,8 +61,9 @@ export function buildPullRequestReview(
       ].sort()
     : [];
   const dependencyImpact = scan.dependencyImpact;
-  type DependencyVersionChange =
-    (NonNullable<typeof dependencyImpact>['versionChanged'])[number];
+  type DependencyVersionChange = NonNullable<
+    typeof dependencyImpact
+  >['versionChanged'][number];
   const versionChangeByIdentity = new Map<
     string,
     DependencyVersionChange | null
