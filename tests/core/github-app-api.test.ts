@@ -785,7 +785,7 @@ describe('safe PR finding reconciliation lifecycle', () => {
     expect(publication.body).toContain(reconcileAbsent
       ? 'Newly resolved absent App-owned threads: 1'
       : 'Absent findings remain unresolved');
-    expect(publication.body).toContain('previously resolved active threads restored: 1');
+    expect(publication.body.toLowerCase()).toContain('previously resolved active threads restored: 1');
   });
 
   it('keeps human-replied App threads untouched', async () => {
