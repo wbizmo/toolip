@@ -61,9 +61,32 @@ export function buildPullRequestReview(
       ].sort()
     : [];
   const dependencyImpact = scan.dependencyImpact;
+  type DependencyVersionChange =
+    (NonNullable<typeof dependencyImpact>['versionChanged'])[number];
+  const versionChangeByIdentity = new Map<
+    string,
+    DependencyVersionChange | null
+  >();
+  if (dependencyImpact?.state === 'complete') {
+    for (const change of dependencyImpact.versionChanged) {
+      const key = JSON.stringify([
+        change.before.ecosystem,
+        change.before.name,
+        change.before.installPath,
+        change.before.version
+      ]);
+      if (versionChangeByIdentity.has(key))
+        versionChangeByIdentity.set(key, null);
+      else versionChangeByIdentity.set(key, change);
+    }
+  }
   const resolvedAdvisories =
     dependencyImpact?.state === 'complete' &&
-    dependencyImpact.advisoryStatus === 'complete'
+    dependencyImpact.advisoryStatus === 'complete' &&
+    dependencyImpact.truncated === false &&
+    dependencyImpact.versionChangedCount ===
+      dependencyImpact.versionChanged.length &&
+    dependencyImpact.warnings.length === 0
       ? dependencyImpact.fixedAdvisories.flatMap((advisory) => {
           if (
             advisory.ecosystem !== 'npm' ||
@@ -77,17 +100,20 @@ export function buildPullRequestReview(
             )
           )
             return [];
-          const change = dependencyImpact.versionChanged.find(
-            (candidate) =>
-              candidate.before.ecosystem === advisory.ecosystem &&
-              candidate.before.name === advisory.name &&
-              candidate.before.installPath === advisory.installPath &&
-              candidate.before.version === advisory.version &&
-              candidate.before.resolutionConfidence === 'lockfile' &&
-              candidate.after.resolutionConfidence === 'lockfile' &&
-              advisory.fixedVersions.includes(candidate.after.version)
-          );
-          if (!change) return [];
+          const changeKey = JSON.stringify([
+            advisory.ecosystem,
+            advisory.name,
+            advisory.installPath,
+            advisory.version
+          ]);
+          const change = versionChangeByIdentity.get(changeKey);
+          if (
+            !change ||
+            change.before.resolutionConfidence !== 'lockfile' ||
+            change.after.resolutionConfidence !== 'lockfile' ||
+            !advisory.fixedVersions.includes(change.after.version)
+          )
+            return [];
           const identity = createHash('sha256')
             .update(
               JSON.stringify([
@@ -217,31 +243,15 @@ export function buildPullRequestReview(
   const resolvedAdvisoryText = resolvedAdvisories.length
     ? '\n\nVerified fixed dependency advisory evidence (complete base/head dependency inventories and OSV comparison):\n' +
       resolvedAdvisories
+        .slice(0, 10)
         .map(
           ({ advisory, before, after }) =>
-            ' - npm ' +
-            String.fromCharCode(96) +
-            advisory.name +
-            String.fromCharCode(96) +
-            ' at ' +
-            String.fromCharCode(96) +
-            advisory.installPath +
-            String.fromCharCode(96) +
-            ' changed from ' +
-            String.fromCharCode(96) +
-            before +
-            String.fromCharCode(96) +
-            ' to ' +
-            String.fromCharCode(96) +
-            after +
-            String.fromCharCode(96) +
-            '; OSV advisory ' +
-            String.fromCharCode(96) +
-            advisory.advisoryId +
-            String.fromCharCode(96) +
-            ' lists the new version as fixed.'
+            ` - npm ${String.fromCharCode(96)}${advisory.name}${String.fromCharCode(96)} at ${String.fromCharCode(96)}${advisory.installPath}${String.fromCharCode(96)} changed from ${String.fromCharCode(96)}${before}${String.fromCharCode(96)} to ${String.fromCharCode(96)}${after}${String.fromCharCode(96)}; OSV advisory ${String.fromCharCode(96)}${advisory.advisoryId}${String.fromCharCode(96)} lists the new version as fixed.`
         )
-        .join('\n')
+        .join('\n') +
+      (resolvedAdvisories.length > 10
+        ? `\n - ${resolvedAdvisories.length - 10} additional verified fixed advisory instance(s) omitted from this summary.`
+        : '')
     : '';
   const advisoryText = advisories.length
     ? '\n\nIntroduced advisory evidence (OSV matched exact resolved versions; reachability is not established):\n' +
