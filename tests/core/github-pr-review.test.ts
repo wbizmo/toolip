@@ -260,6 +260,42 @@ describe('GitHub App PR review payload', () => {
     expect(result.body).toContain(
       'specific dependency advisory fix evidence below may resolve only its matching prior thread.'
     );
+
+    const duplicatedChanges = [
+      ...impact.versionChanged,
+      impact.versionChanged[0]!
+    ];
+    const ambiguousResult = buildPullRequestReview(
+      {
+        ...scan,
+        inlineReviewComments: [],
+        dependencyImpact: {
+          ...impact,
+          versionChanged: duplicatedChanges,
+          versionChangedCount: duplicatedChanges.length
+        },
+        coverage: 'incomplete',
+        analysisState: 'failed',
+        reasons: ['dependency-graph-change-requires-full-scan']
+      },
+      base,
+      head
+    );
+    expect(ambiguousResult.resolvedFindingKeys).toEqual([]);
+
+    const truncatedResult = buildPullRequestReview(
+      {
+        ...scan,
+        inlineReviewComments: [],
+        dependencyImpact: { ...impact, truncated: true },
+        coverage: 'incomplete',
+        analysisState: 'failed',
+        reasons: ['dependency-graph-change-requires-full-scan']
+      },
+      base,
+      head
+    );
+    expect(truncatedResult.resolvedFindingKeys).toEqual([]);
   });
 
   it('rejects dependency inline text that does not match the reviewed evidence format', () => {
