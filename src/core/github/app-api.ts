@@ -336,6 +336,13 @@ export class GitHubAppApiClient {
         !review.activeFindingKeys.every((key) => /^[a-f0-9]{64}$/u.test(key)))
     )
       throw new Error('github-review-reconciliation-metadata-invalid');
+    if (
+      review.resolvedFindingKeys !== undefined &&
+      (!Array.isArray(review.resolvedFindingKeys) ||
+        review.resolvedFindingKeys.length > 20_000 ||
+        !review.resolvedFindingKeys.every((key) => /^[a-f0-9]{64}$/u.test(key)))
+    )
+      throw new Error('github-review-reconciliation-metadata-invalid');
     const token = await this.installationToken(
       repository,
       signal,
@@ -524,17 +531,20 @@ export class GitHubAppApiClient {
       let resolutionLimitReached = false;
       if (
         review.reconcileAbsent === true ||
-        (review.activeFindingKeys?.length ?? 0) > 0
+        (review.activeFindingKeys?.length ?? 0) > 0 ||
+        (review.resolvedFindingKeys?.length ?? 0) > 0
       ) {
         const active = new Set(review.activeFindingKeys ?? []);
+        const explicitlyResolved = new Set(review.resolvedFindingKeys ?? []);
         for (const [identity, prior] of existing) {
           if (!identity.startsWith('v2:')) continue;
           const fingerprint = identity.slice(3);
           const restore = active.has(fingerprint);
-          if (!restore && review.reconcileAbsent !== true) continue;
+          const fixedByDependencyEvidence = explicitlyResolved.has(fingerprint);
+          const mayResolve = review.reconcileAbsent === true || fixedByDependencyEvidence;
           const resolvedText = prior.body.includes('<!-- toolip-resolved-at:');
-          if (reconciledIdentities.has(identity) || restore !== resolvedText)
-            continue;
+          if (reconciledIdentities.has(identity)) continue;
+          if (restore ? resolvedText : !mayResolve) continue;
           if (resolutionEdits >= 25) {
             resolutionLimitReached = true;
             resolutionOmitted++;
@@ -547,13 +557,21 @@ export class GitHubAppApiClient {
               '. No safe inline anchor is available in this review; the existing thread location is retained. The finding remains active in the diff only.\n\n<!-- toolip-finding:v2:' +
               fingerprint +
               ' -->'
-            : 'Toolip no longer detects this finding in the complete current PR diff at reviewed head: ' +
-              work.revision +
-              '. This statement covers the PR diff only; it does not assert that the repository is vulnerability-free or that the full policy scan passed.\n\n<!-- toolip-resolved-at:' +
-              work.revision +
-              ' -->\n\n<!-- toolip-finding:v2:' +
-              fingerprint +
-              ' -->';
+            : fixedByDependencyEvidence
+              ? 'Toolip verified this dependency advisory is fixed at the exact current PR head: ' +
+                work.revision +
+                '. Complete base/head dependency inventories and OSV comparison support this specific dependency-instance resolution; this does not assert that the repository or its full security policy is clean.\n\n<!-- toolip-resolved-at:' +
+                work.revision +
+                ' -->\n\n<!-- toolip-finding:v2:' +
+                fingerprint +
+                ' -->'
+              : 'Toolip no longer detects this finding in the complete current PR diff at reviewed head: ' +
+                work.revision +
+                '. This statement covers the PR diff only; it does not assert that the repository is vulnerability-free or that the full policy scan passed.\n\n<!-- toolip-resolved-at:' +
+                work.revision +
+                ' -->\n\n<!-- toolip-finding:v2:' +
+                fingerprint +
+                ' -->';
           if (prior.body !== body) {
             resolutionEdits++;
             writeAttempted = true;
@@ -586,7 +604,18 @@ export class GitHubAppApiClient {
       }
       if (!(await current()) || signal?.aborted) return 'stale';
       const resolutionSummary =
-        review.reconcileAbsent === true
+        (review.resolvedFindingKeys?.length ?? 0) > 0 &&
+        review.reconcileAbsent !== true
+          ? ' Verified and resolved matching dependency advisory thread(s): ' +
+            resolved +
+            '; resolution requires complete base/head dependency inventories and OSV comparison. No unrelated absent finding was resolved.' +
+            (resolutionLimitReached
+              ? ' The per-delivery limit of 25 edits was reached.'
+              : '') +
+            ' Additional eligible thread updates omitted by the limit: ' +
+            resolutionOmitted +
+            '.'
+          : review.reconcileAbsent === true
           ? ' Newly resolved absent App-owned threads: ' +
             resolved +
             '; previously resolved active threads restored: ' +
