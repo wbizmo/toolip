@@ -277,7 +277,7 @@ it('uses stable scan identities across heads and suppresses reconciliation when 
     {
       ...complete,
       headCommit: nextHead,
-      inlineReviewComments: [{ ...complete.inlineReviewComments[0]!, line: 4 }]
+      inlineReviewComments: complete.inlineReviewComments.map((comment) => ({ ...comment, line: 4 }))
     },
     base,
     nextHead
@@ -288,6 +288,26 @@ it('uses stable scan identities across heads and suppresses reconciliation when 
   expect(first.activeFindingKeys).toEqual([
     createHash('sha256').update(findingId).digest('hex')
   ]);
+  const beyondLimit = Array.from({ length: 26 }, (_, index) => ({
+    path: 'src/a.ts',
+    line: index + 2,
+    ruleId: finding.ruleId,
+    severity: finding.severity,
+    body: 'redacted',
+    findingId: (index + 1).toString(16).padStart(64, '0')
+  }));
+  const incomplete = buildPullRequestReview({
+    ...complete,
+    coverage: 'incomplete',
+    analysisState: 'failed',
+    reasons: ['unsupported-file-change'],
+    changedLineRanges: { 'src/a.ts': [{ start: 2, end: 27 }] },
+    inlineReviewComments: beyondLimit,
+    reconciliationFindingKeys: beyondLimit.map((entry) => entry.findingId)
+  }, base, head);
+  expect(incomplete.reconcileAbsent).toBe(false);
+  expect(incomplete.comments).toHaveLength(25);
+  expect(incomplete.activeFindingKeys).toContain(createHash('sha256').update('1a'.padStart(64, '0')).digest('hex'));
   const ambiguous = buildPullRequestReview(
     { ...complete, reconciliationIdentityComplete: false },
     base,

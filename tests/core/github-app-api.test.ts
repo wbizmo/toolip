@@ -677,13 +677,13 @@ describe('safe PR finding reconciliation lifecycle', () => {
   };
   const opted = { ...repository, pullRequestReview: true };
 
-  it('restores active resolved threads, resolves absent findings and preserves human-authored comments', async () => {
+  it.each([true, false])('restores active resolved threads and resolves absent findings only with complete evidence (%s)', async (reconcileAbsent) => {
     const requests: Array<{ url: string; init: RequestInit }> = [];
     const f = 'f'.repeat(64);
     const e = 'e'.repeat(64);
     const g = 'c'.repeat(64);
     const review = {
-      commit_id: pr.revision!,
+      commit_id: pr.revision ?? '',
       event: 'COMMENT' as const,
       body: 'Partial diff only',
       comments: [{
@@ -692,7 +692,7 @@ describe('safe PR finding reconciliation lifecycle', () => {
         side: 'RIGHT' as const,
         body: 'Toolip finding\n\n<!-- toolip-finding:v2:' + f + ' -->'
       }],
-      reconcileAbsent: true,
+      reconcileAbsent,
       activeFindingKeys: [f, g]
     };
     const client = new GitHubAppApiClient({
@@ -763,23 +763,28 @@ describe('safe PR finding reconciliation lifecycle', () => {
     const patches = requests.filter((request) => request.init.method === 'PATCH');
     expect(patches.map((request) => request.url)).toEqual([
       'https://api.github.com/repos/acme/service/pulls/comments/22',
-      'https://api.github.com/repos/acme/service/pulls/comments/23',
+      ...(reconcileAbsent
+        ? ['https://api.github.com/repos/acme/service/pulls/comments/23']
+        : []),
       'https://api.github.com/repos/acme/service/pulls/comments/24'
     ]);
     expect(JSON.parse(String(patches[0]?.init.body)).body).not.toContain(
       '<!-- toolip-resolved-at:'
     );
-    expect(JSON.parse(String(patches[1]?.init.body)).body).toContain(
-      'complete current PR diff'
-    );
-    expect(JSON.parse(String(patches[2]?.init.body)).body).toContain(
+    if (reconcileAbsent)
+      expect(JSON.parse(String(patches[1]?.init.body)).body).toContain(
+        'complete current PR diff'
+      );
+    expect(JSON.parse(String(patches.at(-1)?.init.body)).body).toContain(
       'No safe inline anchor is available'
     );
     expect(requests.some((request) => request.url.endsWith('/comments/21'))).toBe(false);
     const publication = JSON.parse(String(requests.at(-1)?.init.body));
     expect(publication).not.toHaveProperty('reconcileAbsent');
     expect(publication).not.toHaveProperty('activeFindingKeys');
-    expect(publication.body).toContain('Newly resolved absent App-owned threads: 1');
+    expect(publication.body).toContain(reconcileAbsent
+      ? 'Newly resolved absent App-owned threads: 1'
+      : 'Absent findings remain unresolved');
     expect(publication.body).toContain('previously resolved active threads restored: 1');
   });
 
@@ -834,7 +839,7 @@ describe('safe PR finding reconciliation lifecycle', () => {
       pr,
       opted,
       {
-        commit_id: pr.revision!,
+        commit_id: pr.revision ?? '',
         event: 'COMMENT',
         body: 'Complete diff',
         comments: [{
@@ -849,5 +854,7 @@ describe('safe PR finding reconciliation lifecycle', () => {
       async () => true
     );
     expect(requests.some((request) => request.url.endsWith('/comments/30'))).toBe(false);
+    const publication = JSON.parse(String(requests.at(-1)?.init.body));
+    expect(publication.comments).toEqual([]);
   });
 });
