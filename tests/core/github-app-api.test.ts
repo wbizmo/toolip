@@ -681,7 +681,7 @@ describe('safe PR finding reconciliation lifecycle', () => {
     const requests: Array<{ url: string; init: RequestInit }> = [];
     const f = 'f'.repeat(64);
     const e = 'e'.repeat(64);
-    const g = 'g'.repeat(64);
+    const g = 'c'.repeat(64);
     const review = {
       commit_id: pr.revision!,
       event: 'COMMENT' as const,
