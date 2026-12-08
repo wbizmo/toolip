@@ -138,9 +138,11 @@ anchor or beyond the 25-comment inline limit. Threads with replies are left
 untouched. Human comments are never edited or deleted, and incomplete scans,
 provider failures, truncated results or missing identity evidence never resolve
 findings. Per delivery, reconciliation reads at most 200 comments and performs
-at most 25 anchored thread edits, 25 resolution/restoration edits and one bounded review publication. The summary reports any resolution edits omitted at the limit. Local
-matching is expected O(F + C) time and O(F + C) additional space for F scan
-findings and C stored App comments.
+at most 25 anchored thread edits, 25 resolution/restoration edits and one bounded review publication. The summary reports any resolution edits omitted at the limit. Identity construction is O(F·E log E + (F + A) log(F + A)) time for F source
+findings, at most E = 20 bounded evidence summaries per finding, and A
+introduced dependency advisories. App-thread reconciliation is expected O(C + R)
+time for C stored App comments and R replies; all are bounded to 200. Additional
+identity and comment state is O(F + A + C) space.
 
 Dependency advisory counts are separate from source findings. Summaries identify
 the exact resolved package version that OSV matched as affected, include a
