@@ -116,7 +116,7 @@ describe('GitHub App PR review payload', () => {
     expect(result.body).toContain('OSV severity: critical');
     expect(result.body).toContain('OSV fixed version(s): `1.2.6`');
     expect(result.body).toContain(
-      'No whole-project policy pass or resolved finding is asserted.'
+      'No whole-project policy pass is asserted.\nNo resolved finding is asserted.'
     );
   });
 
@@ -179,6 +179,75 @@ describe('GitHub App PR review payload', () => {
     expect(result.body).toContain('No whole-project policy pass');
   });
 
+  it('resolves a fixed advisory only from complete base/head graph and OSV evidence', () => {
+    const findingIdentity = createHash('sha256')
+      .update(JSON.stringify([
+        'dependency-advisory',
+        'npm',
+        'minimist',
+        'node_modules/minimist',
+        'CVE-2021-44906'
+      ]))
+      .digest('hex');
+    const expectedKey = createHash('sha256').update(findingIdentity).digest('hex');
+    const impact = {
+      state: 'complete' as const,
+      basePackageCount: 1,
+      headPackageCount: 1,
+      addedCount: 0,
+      removedCount: 0,
+      versionChangedCount: 1,
+      added: [],
+      removed: [],
+      versionChanged: [{
+        before: {
+          ecosystem: 'npm' as const,
+          name: 'minimist',
+          version: '1.2.5',
+          direct: true,
+          installPath: 'node_modules/minimist',
+          resolutionConfidence: 'lockfile' as const
+        },
+        after: {
+          ecosystem: 'npm' as const,
+          name: 'minimist',
+          version: '1.2.6',
+          direct: true,
+          installPath: 'node_modules/minimist',
+          resolutionConfidence: 'lockfile' as const
+        }
+      }],
+      truncated: false,
+      warnings: [],
+      advisoryStatus: 'complete' as const,
+      introducedAdvisories: [],
+      fixedAdvisories: [{
+        ecosystem: 'npm' as const,
+        name: 'minimist',
+        version: '1.2.5',
+        installPath: 'node_modules/minimist',
+        advisoryId: 'CVE-2021-44906',
+        aliases: ['CVE-2021-44906'],
+        providerSeverity: 'critical' as const,
+        fixedVersions: ['1.2.6']
+      }]
+    };
+    const result = buildPullRequestReview({
+      ...scan,
+      inlineReviewComments: [],
+      dependencyImpact: impact,
+      coverage: 'incomplete',
+      analysisState: 'failed',
+      reasons: ['dependency-graph-change-requires-full-scan']
+    }, base, head);
+    expect(result.reconcileAbsent).toBe(false);
+    expect(result.resolvedFindingKeys).toEqual([expectedKey]);
+    expect(result.body).toContain('Verified fixed dependency advisory evidence');
+    expect(result.body).toContain('changed from `1.2.5` to `1.2.6`');
+    expect(result.body).toContain('No whole-project policy pass is asserted.');
+    expect(result.body).not.toContain('No resolved finding is asserted.');
+  });
+
   it('rejects dependency inline text that does not match the reviewed evidence format', () => {
     const result = buildPullRequestReview(
       {
@@ -219,7 +288,7 @@ describe('GitHub App PR review payload', () => {
     );
     expect(result.body).toContain('failed');
     expect(result.body).toContain(
-      'No whole-project policy pass or resolved finding is asserted.'
+      'No whole-project policy pass is asserted.\nNo resolved finding is asserted.'
     );
     expect(result.body).not.toContain('clean');
   });
