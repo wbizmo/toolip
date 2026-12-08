@@ -544,7 +544,6 @@ export class GitHubAppApiClient {
           const mayResolve = review.reconcileAbsent === true || fixedByDependencyEvidence;
           const resolvedText = prior.body.includes('<!-- toolip-resolved-at:');
           if (reconciledIdentities.has(identity)) continue;
-          if (reconciledIdentities.has(identity)) continue;
           if (!restore && !mayResolve) continue;
           if (restore !== resolvedText) continue;
           if (resolutionEdits >= 25) {
@@ -661,7 +660,8 @@ export class GitHubAppApiClient {
           await response.body?.cancel();
         }
       );
-      return 'published';    } finally {
+      return 'published';
+    } finally {
       if (!writeAttempted) await releaseUnwrittenClaim?.();
     }
   }
