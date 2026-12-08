@@ -85,20 +85,26 @@ export function buildPullRequestReview(
           );
           if (!change) return [];
           const identity = createHash('sha256')
-            .update(JSON.stringify([
-              'dependency-advisory',
-              advisory.ecosystem,
-              advisory.name,
-              advisory.installPath,
-              advisory.advisoryId.toUpperCase()
-            ]))
+            .update(
+              JSON.stringify([
+                'dependency-advisory',
+                advisory.ecosystem,
+                advisory.name,
+                advisory.installPath,
+                advisory.advisoryId.toUpperCase()
+              ])
+            )
             .digest('hex');
-          return [{
-            advisory,
-            before: change.before.version,
-            after: change.after.version,
-            key: createHash('sha256').update(identity).digest('hex')
-          }];
+          return [
+            {
+              advisory,
+              before: change.before.version,
+              after: change.after.version,
+              key: createHash('sha256')
+                .update(identity)
+                .digest('hex')
+            }
+          ];
         })
       : [];
   const resolvedFindingKeys = [
