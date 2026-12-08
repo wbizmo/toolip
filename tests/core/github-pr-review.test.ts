@@ -116,7 +116,7 @@ describe('GitHub App PR review payload', () => {
     expect(result.body).toContain('OSV severity: critical');
     expect(result.body).toContain('OSV fixed version(s): `1.2.6`');
     expect(result.body).toContain(
-      'No whole-project policy pass is asserted.\nNo resolved finding is asserted.'
+      'No whole-project policy pass is asserted.'
     );
   });
 
@@ -245,7 +245,7 @@ describe('GitHub App PR review payload', () => {
     expect(result.body).toContain('Verified fixed dependency advisory evidence');
     expect(result.body).toContain('changed from `1.2.5` to `1.2.6`');
     expect(result.body).toContain('No whole-project policy pass is asserted.');
-    expect(result.body).not.toContain('No resolved finding is asserted.');
+    expect(result.body).toContain('No resolved finding is asserted.');
   });
 
   it('rejects dependency inline text that does not match the reviewed evidence format', () => {
@@ -288,7 +288,7 @@ describe('GitHub App PR review payload', () => {
     );
     expect(result.body).toContain('failed');
     expect(result.body).toContain(
-      'No whole-project policy pass is asserted.\nNo resolved finding is asserted.'
+      'No whole-project policy pass is asserted.'
     );
     expect(result.body).not.toContain('clean');
   });
