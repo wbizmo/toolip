@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildPullRequestReview } from '../../src/core/github/pr-review.js';
 import type { PrScanResult } from '../../src/core/diff/pr-scan.js';
@@ -241,3 +242,78 @@ it('does not conflate a surviving finding with a removed occurrence', () => {
   );
   expect(after.comments[0]?.body).not.toBe(before.comments[0]?.body);
 });
+
+it('uses stable scan identities across heads and suppresses reconciliation when identity is ambiguous', () => {
+  const findingId = 'a'.repeat(64);
+  const finding = {
+    id: 'TLP-AST-001:src/a.ts:3:1',
+    ruleId: 'TLP-AST-001',
+    title: 'Unsafe operation',
+    category: 'code-injection',
+    severity: 'high' as const,
+    confidence: 'high' as const,
+    message: 'Unsafe operation',
+    source: 'typescript-ast',
+    location: { file: 'src/a.ts', line: 3, column: 1 },
+    evidence: [{ summary: '[source expression redacted; CallExpression]' }]
+  };
+  const complete: PrScanResult = {
+    ...scan,
+    introduced: [finding],
+    inlineReviewComments: [{
+      path: 'src/a.ts',
+      line: 3,
+      ruleId: finding.ruleId,
+      severity: finding.severity,
+      body: 'redacted',
+      findingId
+    }],
+    reconciliationFindingKeys: [findingId],
+    reconciliationIdentityComplete: true
+  };
+  const first = buildPullRequestReview(complete, base, head);
+  const nextHead = 'c'.repeat(40);
+  const next = buildPullRequestReview(
+    {
+      ...complete,
+      headCommit: nextHead,
+      inlineReviewComments: complete.inlineReviewComments.map((comment) => ({ ...comment, line: 4 }))
+    },
+    base,
+    nextHead
+  );
+  expect(first.reconcileAbsent).toBe(true);
+  expect(next.reconcileAbsent).toBe(true);
+  expect(next.comments[0]?.body).toBe(first.comments[0]?.body);
+  expect(first.activeFindingKeys).toEqual([
+    createHash('sha256').update(findingId).digest('hex')
+  ]);
+  const beyondLimit = Array.from({ length: 26 }, (_, index) => ({
+    path: 'src/a.ts',
+    line: index + 2,
+    ruleId: finding.ruleId,
+    severity: finding.severity,
+    body: 'redacted',
+    findingId: (index + 1).toString(16).padStart(64, '0')
+  }));
+  const incomplete = buildPullRequestReview({
+    ...complete,
+    coverage: 'incomplete',
+    analysisState: 'failed',
+    reasons: ['unsupported-file-change'],
+    changedLineRanges: { 'src/a.ts': [{ start: 2, end: 27 }] },
+    inlineReviewComments: beyondLimit,
+    reconciliationFindingKeys: beyondLimit.map((entry) => entry.findingId)
+  }, base, head);
+  expect(incomplete.reconcileAbsent).toBe(false);
+  expect(incomplete.comments).toHaveLength(25);
+  expect(incomplete.activeFindingKeys).toContain(createHash('sha256').update('1a'.padStart(64, '0')).digest('hex'));
+  const ambiguous = buildPullRequestReview(
+    { ...complete, reconciliationIdentityComplete: false },
+    base,
+    head
+  );
+  expect(ambiguous.reconcileAbsent).toBe(false);
+  expect(ambiguous.activeFindingKeys).toEqual([]);
+});
+

@@ -19,6 +19,10 @@ export type PullRequestReview = {
   event: 'COMMENT';
   body: string;
   comments: Array<{ path: string; line: number; side: 'RIGHT'; body: string }>;
+  /** Internal reconciliation metadata, stripped before sending the GitHub review. */
+  reconcileAbsent?: boolean;
+  /** Hashes of stable finding identities in the exact current PR diff. */
+  activeFindingKeys?: string[];
 };
 /** A PR review describes diff-only evidence; it is never a whole-project policy pass. */
 export function buildPullRequestReview(
@@ -35,6 +39,21 @@ export function buildPullRequestReview(
     throw new Error('pr-review-revision-mismatch');
   const comments: PullRequestReview['comments'] = [];
   const seen = new Set<string>();
+  const identityKeys = scan.reconciliationFindingKeys ?? [];
+  const identitySet = new Set(identityKeys);
+  const identityCoverageComplete =
+    scan.reconciliationIdentityComplete === true &&
+    identityKeys.length <= 20_000 &&
+    identitySet.size === identityKeys.length &&
+    identityKeys.every((key) => /^[a-f0-9]{64}$/u.test(key)) &&
+    scan.inlineReviewComments.every(
+      (comment) => Boolean(comment.findingId && identitySet.has(comment.findingId))
+    );
+  const activeFindingKeys = identityCoverageComplete
+    ? [...new Set(identityKeys.map((identity) =>
+        createHash('sha256').update(identity).digest('hex')
+      ))].sort()
+    : [];
   for (const finding of scan.inlineReviewComments) {
     const { path, line, ruleId, severity, kind, body } = finding;
     if (comments.length >= 25) break;
@@ -61,15 +80,23 @@ export function buildPullRequestReview(
       )
     )
       continue;
-    // No scanner identity distinguishes ambiguous repeated occurrences across revisions.
-    // Use the immutable head and exact anchor instead of editing an unrelated old thread.
-    const fingerprint = createHash('sha256')
-      .update(
-        JSON.stringify([head, path, line, ruleId, severity, kind ?? 'source'])
-      )
-      .digest('hex');
-    if (seen.has(fingerprint)) continue;
-    seen.add(fingerprint);
+    // Stable evidence IDs follow the same finding across moved lines. Findings without
+    // an unambiguous identity retain a head-bound anchor and disable absence resolution.
+    const stableIdentity =
+      typeof finding.findingId === 'string' &&
+      /^[a-f0-9]{64}$/u.test(finding.findingId)
+        ? finding.findingId
+        : undefined;
+    const fingerprint = stableIdentity
+      ? createHash('sha256').update(stableIdentity).digest('hex')
+      : createHash('sha256')
+          .update(
+            JSON.stringify([head, path, line, ruleId, severity, kind ?? 'source'])
+          )
+          .digest('hex');
+    const marker = (stableIdentity ? 'v2:' : '') + fingerprint;
+    if (seen.has(marker)) continue;
+    seen.add(marker);
     comments.push({
       path,
       line,
@@ -88,7 +115,7 @@ export function buildPullRequestReview(
               : '') +
             'Reachability and complete policy status are not established by this comment.') +
         '\n\n<!-- toolip-finding:' +
-        fingerprint +
+        marker +
         ' -->'
     });
   }
@@ -186,6 +213,13 @@ export function buildPullRequestReview(
       (scan.inlineReviewCommentsTruncated
         ? ' Additional anchors were truncated.'
         : '') +
-      advisoryText
+      advisoryText,
+    reconcileAbsent:
+      identityCoverageComplete &&
+      scan.coverage === 'diff-only' &&
+      scan.analysisState === 'partial' &&
+      scan.reasons.length === 0 &&
+      !scan.inlineReviewCommentsTruncated,
+    activeFindingKeys
   };
 }
