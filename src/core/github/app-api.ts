@@ -541,7 +541,8 @@ export class GitHubAppApiClient {
           const fingerprint = identity.slice(3);
           const restore = active.has(fingerprint);
           const fixedByDependencyEvidence = explicitlyResolved.has(fingerprint);
-          const mayResolve = review.reconcileAbsent === true || fixedByDependencyEvidence;
+          const mayResolve =
+            review.reconcileAbsent === true || fixedByDependencyEvidence;
           const resolvedText = prior.body.includes('<!-- toolip-resolved-at:');
           if (reconciledIdentities.has(identity)) continue;
           if (!restore && !mayResolve) continue;
@@ -617,22 +618,22 @@ export class GitHubAppApiClient {
             resolutionOmitted +
             '.'
           : review.reconcileAbsent === true
-          ? ' Newly resolved absent App-owned threads: ' +
-            resolved +
-            '; previously resolved active threads restored: ' +
-            restored +
-            '; reconciliation was limited to complete evidence for the exact current PR diff' +
-            (resolutionLimitReached
-              ? ' and the per-delivery limit of 25 edits.'
-              : '.') +
-            ' Additional eligible thread updates omitted by the limit: ' +
-            resolutionOmitted +
-            '.'
-          : ' Absent findings remain unresolved because the current diff scan did not qualify for complete-scope reconciliation. Previously resolved active threads restored: ' +
-            restored +
-            '; additional eligible thread updates omitted by the limit: ' +
-            resolutionOmitted +
-            '.';
+            ? ' Newly resolved absent App-owned threads: ' +
+              resolved +
+              '; previously resolved active threads restored: ' +
+              restored +
+              '; reconciliation was limited to complete evidence for the exact current PR diff' +
+              (resolutionLimitReached
+                ? ' and the per-delivery limit of 25 edits.'
+                : '.') +
+              ' Additional eligible thread updates omitted by the limit: ' +
+              resolutionOmitted +
+              '.'
+            : ' Absent findings remain unresolved because the current diff scan did not qualify for complete-scope reconciliation. Previously resolved active threads restored: ' +
+              restored +
+              '; additional eligible thread updates omitted by the limit: ' +
+              resolutionOmitted +
+              '.';
       const publication = {
         commit_id: review.commit_id,
         event: review.event,
