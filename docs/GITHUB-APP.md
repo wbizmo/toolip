@@ -126,16 +126,18 @@ The reviewer uses the canonical diff engine. Bounded inline comments contain
 only safe changed-line anchors; independently verified positive findings remain
 publishable when another analysis path makes overall coverage incomplete. The
 review remains explicitly failed or partial and never claims a whole-project
-pass or resolves prior findings in that state. App-authored threads are
+pass. Incomplete coverage cannot resolve absent findings; a qualifying partial
+diff-only review can mark them as no longer detected. App-authored threads are
 reconciled only after GitHub confirms the authenticated App identity. Stable
 finding keys use the rule, repository path and bounded redacted evidence summary;
 they do not use source line or column numbers. Repeated identical evidence is
 ambiguous, so those comments keep head-bound anchors and the scan cannot resolve
 absent threads. A complete, non-truncated exact diff scan may mark an absent
-versioned App thread as no longer detected in that PR diff. It also restores a
-previously resolved App thread when the same finding returns without an inline
-anchor or beyond the 25-comment inline limit. Threads with replies are left
-untouched. Human comments are never edited or deleted, and incomplete scans,
+versioned App thread as no longer detected in that PR diff. Verified positive
+identities can also restore a previously resolved App thread when the same
+finding returns without an inline anchor or beyond the 25-comment inline
+limit, even if unrelated diff coverage is incomplete. Threads with replies are
+left untouched and do not receive duplicate comments. Human comments are never edited or deleted, and incomplete scans,
 provider failures, truncated results or missing identity evidence never resolve
 findings. Per delivery, reconciliation reads at most 200 comments and performs
 at most 25 anchored thread edits, 25 resolution/restoration edits and one bounded review publication. The summary reports any resolution edits omitted at the limit. Identity construction is O(F·E log E + (F + A) log(F + A)) time for F source

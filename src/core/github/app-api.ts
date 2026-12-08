@@ -455,8 +455,13 @@ export class GitHubAppApiClient {
       if (list.length < 25) break;
       if (page === 8) throw new Error('github-review-pagination-incomplete');
     }
-    for (const [identity, comment] of existing)
-      if (repliedTo.has(comment.id)) existing.delete(identity);
+    const protectedIdentities = new Set<string>();
+    for (const [identity, comment] of existing) {
+      if (repliedTo.has(comment.id)) {
+        protectedIdentities.add(identity);
+        existing.delete(identity);
+      }
+    }
     if (!(await claim())) return 'duplicate';
     let writeAttempted = false;
     try {
@@ -470,6 +475,7 @@ export class GitHubAppApiClient {
           ? (match[1] ? 'v2:' : 'legacy:') + match[2]
           : undefined;
         if (!identity) throw new Error('github-review-fingerprint-invalid');
+        if (protectedIdentities.has(identity)) continue;
         const prior = existing.get(identity);
         if (!prior || prior.path !== comment.path) {
           pending.push(comment);
@@ -516,12 +522,16 @@ export class GitHubAppApiClient {
       let resolutionEdits = 0;
       let resolutionOmitted = 0;
       let resolutionLimitReached = false;
-      if (review.reconcileAbsent === true) {
+      if (
+        review.reconcileAbsent === true ||
+        (review.activeFindingKeys?.length ?? 0) > 0
+      ) {
         const active = new Set(review.activeFindingKeys ?? []);
         for (const [identity, prior] of existing) {
           if (!identity.startsWith('v2:')) continue;
           const fingerprint = identity.slice(3);
           const restore = active.has(fingerprint);
+          if (!restore && review.reconcileAbsent !== true) continue;
           const resolvedText = prior.body.includes('<!-- toolip-resolved-at:');
           if (reconciledIdentities.has(identity) || restore !== resolvedText)
             continue;
@@ -588,7 +598,11 @@ export class GitHubAppApiClient {
             ' Additional eligible thread updates omitted by the limit: ' +
             resolutionOmitted +
             '.'
-          : ' Absent findings remain unresolved because the current diff scan did not qualify for complete-scope reconciliation.';
+          : ' Absent findings remain unresolved because the current diff scan did not qualify for complete-scope reconciliation. Previously resolved active threads restored: ' +
+            restored +
+            '; additional eligible thread updates omitted by the limit: ' +
+            resolutionOmitted +
+            '.';
       const publication = {
         commit_id: review.commit_id,
         event: review.event,

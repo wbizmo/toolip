@@ -1001,7 +1001,9 @@ function stableFindingEvidenceKey(finding: Finding, path: string): string | unde
       typeof summary === 'string' &&
       summary.length > 0 &&
       summary.length <= 512 &&
-      !/[\u0000-\u001f\u007f]/u.test(summary)
+      ![...summary].some(
+        (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127
+      )
     )
     .sort();
   if (
