@@ -15,6 +15,10 @@ export function registerScoreCommand(program: Command): void {
     .option('--licenses', 'Include deps.dev license analysis.')
     .option('--offline', 'Disable registry and advisory network requests.')
     .option(
+      '--advisory-enrichment',
+      'Require bounded public-ID GHSA/NVD metadata coverage.'
+    )
+    .option(
       '--allow-public-scope',
       'Consent to sending scoped npm package names to public providers.'
     )
@@ -24,6 +28,7 @@ export function registerScoreCommand(program: Command): void {
         json?: boolean;
         licenses?: boolean;
         offline?: boolean;
+        advisoryEnrichment?: boolean;
         allowPublicScope?: boolean;
       }) => {
         const scorecard = await buildSecurityScorecard(
@@ -32,6 +37,7 @@ export function registerScoreCommand(program: Command): void {
           {
             includeLicenseAnalysis: options.licenses,
             offline: options.offline,
+            advisoryEnrichment: options.advisoryEnrichment,
             allowPublicScope: options.allowPublicScope
           }
         );

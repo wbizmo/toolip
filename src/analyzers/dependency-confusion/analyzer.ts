@@ -96,6 +96,7 @@ async function defaultLookup(
     `https://registry.npmjs.org/${encodeURIComponent(packageName)}`,
     {
       method: 'HEAD',
+      redirect: 'error',
       headers: { 'user-agent': 'toolip' },
       signal
     }
@@ -216,6 +217,34 @@ export class DependencyConfusionAnalyzer implements Analyzer {
       };
     }
     const { candidates, total, rejected } = discovered;
+    const offline = context.options?.offline === true;
+    if (
+      total > 0 &&
+      (offline || context.options?.allowPrivateNameLookup !== true)
+    ) {
+      return {
+        analyzer: this.id,
+        durationMs: Math.round(performance.now() - startedAt),
+        findings: [],
+        warnings: [
+          offline
+            ? 'private-name-lookup-offline'
+            : 'private-name-lookup-consent-required'
+        ],
+        coverage: coverageOf({
+          eligible: total,
+          scanned: 0,
+          skipped: total,
+          failed: 0
+        }),
+        metadata: {
+          candidates: total,
+          checkedCandidates: 0,
+          rejectedCandidates: rejected,
+          publicCollisions: 0
+        }
+      };
+    }
 
     const checks = await mapConcurrent(
       candidates,

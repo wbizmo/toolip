@@ -357,6 +357,7 @@ export async function generateSbom(
   options: {
     fileSource?: DependencyFileSource;
     allowGoToolExecution?: boolean;
+    offline?: boolean;
     pythonTarget?: PythonTargetProfile;
     goTarget?: GoTargetProfile;
     cargoTarget?: string;
@@ -368,6 +369,13 @@ export async function generateSbom(
   } = {}
 ): Promise<Record<string, unknown>> {
   throwIfAborted(options.signal);
+  if (
+    options.offline &&
+    (options.allowGoToolExecution || options.npmProvenancePolicy)
+  )
+    throw new Error(
+      'Offline SBOM cannot enable Go tool execution or remote provenance verification.'
+    );
   let manifest: RootManifest = {};
   const manifestPath = 'package.json';
   if (options.fileSource) {
@@ -434,6 +442,7 @@ export async function generateSbom(
     options.fileSource,
     {
       allowGoToolExecution: options.allowGoToolExecution,
+      offline: options.offline,
       pythonTarget: options.pythonTarget,
       goTarget: options.goTarget,
       cargoTarget: options.cargoTarget,

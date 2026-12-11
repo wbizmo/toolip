@@ -3,6 +3,7 @@ import type { Finding, FindingSeverity } from '../contracts/finding.js';
 import { redactSensitiveText, sanitizeOutput } from './safe-output.js';
 import type { ReportEvidenceSignature } from './report-signature.js';
 import type { NpmProvenanceVerification } from '../providers/npm/provenance.js';
+import type { AdvisoryEvidenceBundle } from '../providers/intelligence/advisory-enrichment.js';
 
 export type SerializedFinding = {
   id: string;
@@ -13,6 +14,7 @@ export type SerializedFinding = {
   recommendation: string;
   file?: string;
   evidence?: string;
+  advisoryEnrichmentId?: string;
 };
 
 /** @deprecated Use Finding internally. This alias exists only for report-shape compatibility. */
@@ -43,6 +45,7 @@ export type ToolipReport = {
     info: number;
   };
   findings: SerializedFinding[];
+  advisoryEnrichment?: AdvisoryEvidenceBundle;
   /**
    * Completeness of the analysis behind this report. When present and not
    * `complete`, an empty findings list is NOT an all-clear.
@@ -81,6 +84,9 @@ export function serializeFinding(finding: Finding): SerializedFinding {
         'Review this finding and apply an appropriate mitigation.'
     ),
     file: finding.location?.file,
+    ...(typeof finding.metadata?.advisoryEnrichmentId === 'string'
+      ? { advisoryEnrichmentId: finding.metadata.advisoryEnrichmentId }
+      : {}),
     evidence: finding.evidence?.[0]?.summary
       ? redactSensitiveText(finding.evidence[0].summary)
       : undefined
@@ -93,6 +99,7 @@ export function createReport(input: {
   command: string;
   root: string;
   findings: Finding[];
+  advisoryEnrichment?: AdvisoryEvidenceBundle;
   analysis?: ToolipReport['analysis'];
   analyzerPlugins?: Array<{
     id: string;
@@ -111,6 +118,9 @@ export function createReport(input: {
     root: input.root,
     summary: summarizeFindings(input.findings),
     findings: input.findings.map(serializeFinding),
+    ...(input.advisoryEnrichment
+      ? { advisoryEnrichment: input.advisoryEnrichment }
+      : {}),
     ...(input.analysis ? { analysis: input.analysis } : {}),
     ...(input.analyzerPlugins
       ? { analyzerPlugins: input.analyzerPlugins }

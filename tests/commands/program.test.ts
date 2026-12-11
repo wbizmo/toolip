@@ -4,6 +4,7 @@ import { createProgram } from '../../src/cli/program.js';
 
 const expectedCommands = [
   'alternatives',
+  'advisory-enrich',
   'announce',
   'ast-scan',
   'audit-repo',
@@ -14,6 +15,8 @@ const expectedCommands = [
   'docker-scan',
   'doctor',
   'editor-diagnostics',
+  'explain',
+  'external-vault',
   'git-audit',
   'git-history',
   'github-app',
@@ -32,6 +35,7 @@ const expectedCommands = [
   'policy',
   'pr-scan',
   'pre-commit',
+  'privacy',
   'profile',
   'publish',
   'report',
@@ -40,6 +44,7 @@ const expectedCommands = [
   'scan',
   'score',
   'self-test',
+  'suggest-fix',
   'tree',
   'upgrade-pr',
   'vault',
@@ -59,6 +64,8 @@ describe('Toolip CLI composition', () => {
 
   it.each([
     ['vault', ['init', 'set', 'get', 'list', 'delete', 'export']],
+    ['external-vault', ['capabilities', 'get', 'list', 'set', 'rotate']],
+    ['privacy', ['explain']],
     ['hook', ['install', 'uninstall']],
     ['notify', ['send']],
     ['intelligence', ['snapshot']],

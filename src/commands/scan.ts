@@ -94,6 +94,10 @@ export function registerScanCommand(program: Command): void {
     )
     .option('--offline', 'Disable registry and advisory network requests.')
     .option(
+      '--advisory-enrichment',
+      'Opt in to bounded GHSA/NVD metadata by public advisory ID; offline uses signed snapshots only.'
+    )
+    .option(
       '--allow-go-tool-execution',
       'Explicitly run go list/go mod graph on the captured metadata; may query proxy.golang.org and sum.golang.org. Project source is never built or imported.'
     )
@@ -175,6 +179,7 @@ export function registerScanCommand(program: Command): void {
         failOn?: string;
         failOnIncomplete?: boolean;
         offline?: boolean;
+        advisoryEnrichment?: boolean;
         allowGoToolExecution?: boolean;
         pythonTarget?: string;
         goTarget?: string;
@@ -372,6 +377,7 @@ export function registerScanCommand(program: Command): void {
           {
             cache: snapshot,
             offline: options.offline,
+            advisoryEnrichment: options.advisoryEnrichment,
             allowGoToolExecution: options.allowGoToolExecution,
             pythonTarget: options.pythonTarget
               ? parsePythonTargetProfileJson(options.pythonTarget)
@@ -447,6 +453,7 @@ export function registerScanCommand(program: Command): void {
           command: 'scan',
           root: context.root,
           findings: scorecard.findings,
+          advisoryEnrichment: scorecard.advisoryEnrichment,
           analysis: { ...scorecard.analysis, coverage: scorecard.coverage },
           analyzerPlugins: scorecard.analyzerPlugins.map((plugin) => ({
             id: plugin.id,

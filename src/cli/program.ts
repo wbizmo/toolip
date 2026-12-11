@@ -1,5 +1,6 @@
 import chalk from 'chalk';
 import { Command } from 'commander';
+import { registerBatch18Commands } from '../commands/batch18.js';
 import { registerAlternativesCommand } from '../commands/alternatives.js';
 import { registerAnnounceCommand } from '../commands/announce.js';
 import { registerAstScanCommand } from '../commands/ast-scan.js';
@@ -46,6 +47,7 @@ import { registerWatchCommand } from '../commands/watch.js';
 import { TOOLIP_AUTHOR, TOOLIP_VERSION } from '../config/version.js';
 
 const registrations: Array<(program: Command) => void> = [
+  registerBatch18Commands,
   registerSelfTestCommand,
   registerProfileCommand,
   registerScanCommand,

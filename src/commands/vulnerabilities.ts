@@ -34,6 +34,10 @@ export function registerVulnerabilitiesCommand(
     .option('--json', 'Print structured JSON output.')
     .option('--include-dev', 'Include development dependency findings.')
     .option(
+      '--advisory-enrichment',
+      'Opt in to bounded public-ID GHSA/NVD metadata; offline uses signed snapshots only.'
+    )
+    .option(
       '--offline',
       'Disable advisory network requests and use local snapshot data only.'
     )
@@ -95,6 +99,7 @@ export function registerVulnerabilitiesCommand(
         json?: boolean;
         includeDev?: boolean;
         offline?: boolean;
+        advisoryEnrichment?: boolean;
         allowPublicScope?: boolean;
         dataSnapshot?: string;
         snapshotPublicKey?: string;
@@ -181,6 +186,7 @@ export function registerVulnerabilitiesCommand(
           cache: snapshot,
           options: {
             offline: options.offline ?? false,
+            advisoryEnrichment: options.advisoryEnrichment,
             allowPublicScope: options.allowPublicScope === true,
             maxAdvisoryAgeMs: maxAdvisoryAgeDays * 24 * 60 * 60 * 1000
           }
