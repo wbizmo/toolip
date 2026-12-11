@@ -27,3 +27,9 @@ Independent exact-candidate qualification passed on Render deployment [dep-dcbjg
 Pre-transition protected Stage A run [47935767605](https://github.com/wbizmo/toolip/actions/runs/47935767605) withheld approval with `workflow-trust-root-change-review`; the head commit signature was separately reported unverified. This run remains a withheld failure and is not counted as passing acceptance.
 
 This documentation-only canary requests fresh protected Stage A and Stage B qualification against the transitioned base. It makes no scanner, workflow, policy, dependency or protection changes. Live GitHub-origin #146 acceptance remains a separate requirement.
+
+## December 11, 2026 — PR #173 fixed-advisory remediation transition
+
+Owner-authorized PR #173 was squash-merged as `fbde698918cae025e088e06286f84db0af99265f`. Candidate `14c73faaa2659580594c7be857825953db3f48cf` and resulting main share tree `9f2144cab1fa66930904c853ed20d52dfe75de56`. Independent exact-tree Render qualification [dep-dce3nmo473hc73b4nj2g](https://dashboard.render.com/static/srv-dc90h0l9el5s739h10qg/deploys/dep-dce3nmo473hc73b4nj2g) passed 1,691 regression tests (two skipped), coverage with 1,689 passing (one skipped), lint, typecheck, quality, lockfile and workflow policy, registry audit, build and packed artifact verification. Scanner digest: `45b2d14588ee406da2cfaa028bc25d8c9ca82444b341d1d55fa39409871b9c83`.
+
+Pre-transition Stage A [48843882026](https://github.com/wbizmo/toolip/actions/runs/48843882026) withheld approval solely for `workflow-trust-root-change-review`; this is not a passing protected run. The documentation-only canary requests fresh protected Stage A and B without modifying scanner, workflow, dependencies or protections. Live runtime acceptance remains outstanding under #146. No release is authorized.
