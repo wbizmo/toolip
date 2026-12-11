@@ -1,5 +1,8 @@
 name: Toolip Security Policy
 description: Run a bounded Toolip policy scan and write redacted SARIF 2.1.0.
+branding:
+  icon: 'feather'
+  color: 'black'
 inputs:
   repository-path:
     description: Project directory to scan.
