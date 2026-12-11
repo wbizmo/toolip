@@ -68,7 +68,11 @@ export function buildPullRequestReview(
     string,
     DependencyVersionChange | null
   >();
-  if (dependencyImpact?.state === 'complete') {
+  const fixedEvidenceWithinBudget =
+    dependencyImpact !== undefined &&
+    dependencyImpact.versionChanged.length <= 20_000 &&
+    dependencyImpact.fixedAdvisories.length <= 20_000;
+  if (dependencyImpact?.state === 'complete' && fixedEvidenceWithinBudget) {
     for (const change of dependencyImpact.versionChanged) {
       const key = JSON.stringify([
         change.before.ecosystem,
@@ -83,6 +87,7 @@ export function buildPullRequestReview(
   }
   const resolvedAdvisories =
     dependencyImpact?.state === 'complete' &&
+    fixedEvidenceWithinBudget &&
     dependencyImpact.advisoryStatus === 'complete' &&
     dependencyImpact.truncated === false &&
     dependencyImpact.versionChangedCount ===
@@ -113,6 +118,11 @@ export function buildPullRequestReview(
           if (
             before?.resolutionConfidence !== 'lockfile' ||
             after?.resolutionConfidence !== 'lockfile' ||
+            after.ecosystem !== advisory.ecosystem ||
+            after.name !== advisory.name ||
+            after.installPath !== advisory.installPath ||
+            before.version === after.version ||
+            !/^[A-Za-z0-9_.+:-]{1,80}$/u.test(before.version) ||
             !advisory.fixedVersions.includes(after.version)
           )
             return [];
@@ -248,7 +258,7 @@ export function buildPullRequestReview(
         .slice(0, 10)
         .map(
           ({ advisory, before, after }) =>
-            ` - npm ${String.fromCharCode(96)}${advisory.name}${String.fromCharCode(96)} at ${String.fromCharCode(96)}${advisory.installPath}${String.fromCharCode(96)} changed from ${String.fromCharCode(96)}${before}${String.fromCharCode(96)} to ${String.fromCharCode(96)}${after}${String.fromCharCode(96)}; OSV advisory ${String.fromCharCode(96)}${advisory.advisoryId}${String.fromCharCode(96)} lists the new version as fixed.`
+            ` - npm ${String.fromCharCode(96)}${redactSensitiveText(advisory.name)}${String.fromCharCode(96)} at ${String.fromCharCode(96)}${redactSensitiveText(advisory.installPath)}${String.fromCharCode(96)} changed from ${String.fromCharCode(96)}${redactSensitiveText(before)}${String.fromCharCode(96)} to ${String.fromCharCode(96)}${redactSensitiveText(after)}${String.fromCharCode(96)}; OSV advisory ${String.fromCharCode(96)}${redactSensitiveText(advisory.advisoryId)}${String.fromCharCode(96)} lists the new version as fixed.`
         )
         .join('\n') +
       (resolvedAdvisories.length > 10
