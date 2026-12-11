@@ -115,9 +115,7 @@ describe('GitHub App PR review payload', () => {
     );
     expect(result.body).toContain('OSV severity: critical');
     expect(result.body).toContain('OSV fixed version(s): `1.2.6`');
-    expect(result.body).toContain(
-      'No whole-project policy pass or resolved finding is asserted.'
-    );
+    expect(result.body).toContain('No whole-project policy pass is asserted.');
   });
 
   it('publishes verified OSV dependency evidence only on a lockfile anchor', () => {
@@ -179,6 +177,171 @@ describe('GitHub App PR review payload', () => {
     expect(result.body).toContain('No whole-project policy pass');
   });
 
+  it('resolves a fixed advisory only from complete base/head graph and OSV evidence', () => {
+    const findingIdentity = createHash('sha256')
+      .update(
+        JSON.stringify([
+          'dependency-advisory',
+          'npm',
+          'minimist',
+          'node_modules/minimist',
+          'CVE-2021-44906'
+        ])
+      )
+      .digest('hex');
+    const expectedKey = createHash('sha256')
+      .update(findingIdentity)
+      .digest('hex');
+    const impact = {
+      state: 'complete' as const,
+      basePackageCount: 1,
+      headPackageCount: 1,
+      addedCount: 0,
+      removedCount: 0,
+      versionChangedCount: 1,
+      added: [],
+      removed: [],
+      versionChanged: [
+        {
+          before: {
+            ecosystem: 'npm' as const,
+            name: 'minimist',
+            version: '1.2.5',
+            direct: true,
+            installPath: 'node_modules/minimist',
+            resolutionConfidence: 'lockfile' as const
+          },
+          after: {
+            ecosystem: 'npm' as const,
+            name: 'minimist',
+            version: '1.2.6',
+            direct: true,
+            installPath: 'node_modules/minimist',
+            resolutionConfidence: 'lockfile' as const
+          }
+        }
+      ],
+      truncated: false,
+      warnings: [],
+      advisoryStatus: 'complete' as const,
+      introducedAdvisories: [],
+      fixedAdvisories: [
+        {
+          ecosystem: 'npm' as const,
+          name: 'minimist',
+          version: '1.2.5',
+          installPath: 'node_modules/minimist',
+          advisoryId: 'CVE-2021-44906',
+          aliases: ['CVE-2021-44906'],
+          providerSeverity: 'critical' as const,
+          fixedVersions: ['1.2.6']
+        }
+      ]
+    };
+    const result = buildPullRequestReview(
+      {
+        ...scan,
+        inlineReviewComments: [],
+        dependencyImpact: impact,
+        coverage: 'incomplete',
+        analysisState: 'failed',
+        reasons: ['dependency-graph-change-requires-full-scan']
+      },
+      base,
+      head
+    );
+    expect(result.reconcileAbsent).toBe(false);
+    expect(result.resolvedFindingKeys).toEqual([expectedKey]);
+    expect(result.body).toContain(
+      'Verified fixed dependency advisory evidence'
+    );
+    expect(result.body).toContain('changed from `1.2.5` to `1.2.6`');
+    expect(result.body).toContain('No whole-project policy pass is asserted.');
+    expect(result.body).toContain(
+      'specific dependency advisory fix evidence below may resolve only its matching prior thread.'
+    );
+
+    // A repository-controlled path must not leak credential-shaped text.
+    const token = 'ghp_' + 'abcdefghijklmnopqrstuvwxyz';
+    const installPath = 'node_modules/' + token + '/node_modules/minimist';
+    const redactedImpact = {
+      ...impact,
+      versionChanged: impact.versionChanged.map((change) => ({
+        before: { ...change.before, installPath },
+        after: { ...change.after, installPath }
+      })),
+      fixedAdvisories: impact.fixedAdvisories.map((advisory) => ({
+        ...advisory, installPath
+      }))
+    };
+    const redacted = buildPullRequestReview(
+      { ...scan, inlineReviewComments: [], dependencyImpact: redactedImpact },
+      base, head
+    );
+    expect(redacted.body).not.toContain(token);
+    expect(redacted.body).toContain('[redacted-token]');
+    const rawIdentity = createHash('sha256').update(JSON.stringify([
+      'dependency-advisory', 'npm', 'minimist', installPath, 'CVE-2021-44906'
+    ])).digest('hex');
+    expect(redacted.resolvedFindingKeys).toEqual([
+      createHash('sha256').update(rawIdentity).digest('hex')
+    ]);
+
+    const many = buildPullRequestReview({
+      ...scan,
+      inlineReviewComments: [],
+      dependencyImpact: {
+        ...impact,
+        fixedAdvisories: impact.fixedAdvisories.flatMap((advisory) =>
+          Array.from({ length: 30 }, (_, index) => ({
+            ...advisory,
+            advisoryId: 'CVE-2021-' + (45000 + index)
+          }))
+        )
+      }
+    }, base, head);
+    expect(many.resolvedFindingKeys).toHaveLength(30);
+    expect(many.body).toContain('20 additional verified fixed advisory instance(s)');
+    expect(many.body.match(/lists the new version as fixed/g)).toHaveLength(10);
+    expect(many.body.length).toBeLessThan(65_536);
+
+    const duplicatedChanges = [
+      ...impact.versionChanged,
+      ...impact.versionChanged
+    ];
+    const ambiguousResult = buildPullRequestReview(
+      {
+        ...scan,
+        inlineReviewComments: [],
+        dependencyImpact: {
+          ...impact,
+          versionChanged: duplicatedChanges,
+          versionChangedCount: duplicatedChanges.length
+        },
+        coverage: 'incomplete',
+        analysisState: 'failed',
+        reasons: ['dependency-graph-change-requires-full-scan']
+      },
+      base,
+      head
+    );
+    expect(ambiguousResult.resolvedFindingKeys).toEqual([]);
+
+    const truncatedResult = buildPullRequestReview(
+      {
+        ...scan,
+        inlineReviewComments: [],
+        dependencyImpact: { ...impact, truncated: true },
+        coverage: 'incomplete',
+        analysisState: 'failed',
+        reasons: ['dependency-graph-change-requires-full-scan']
+      },
+      base,
+      head
+    );
+    expect(truncatedResult.resolvedFindingKeys).toEqual([]);
+  });
+
   it('rejects dependency inline text that does not match the reviewed evidence format', () => {
     const result = buildPullRequestReview(
       {
@@ -218,9 +381,7 @@ describe('GitHub App PR review payload', () => {
       'positive changed-line evidence'
     );
     expect(result.body).toContain('failed');
-    expect(result.body).toContain(
-      'No whole-project policy pass or resolved finding is asserted.'
-    );
+    expect(result.body).toContain('No whole-project policy pass is asserted.');
     expect(result.body).not.toContain('clean');
   });
 });
@@ -260,14 +421,16 @@ it('uses stable scan identities across heads and suppresses reconciliation when 
   const complete: PrScanResult = {
     ...scan,
     introduced: [finding],
-    inlineReviewComments: [{
-      path: 'src/a.ts',
-      line: 3,
-      ruleId: finding.ruleId,
-      severity: finding.severity,
-      body: 'redacted',
-      findingId
-    }],
+    inlineReviewComments: [
+      {
+        path: 'src/a.ts',
+        line: 3,
+        ruleId: finding.ruleId,
+        severity: finding.severity,
+        body: 'redacted',
+        findingId
+      }
+    ],
     reconciliationFindingKeys: [findingId],
     reconciliationIdentityComplete: true
   };
@@ -277,7 +440,10 @@ it('uses stable scan identities across heads and suppresses reconciliation when 
     {
       ...complete,
       headCommit: nextHead,
-      inlineReviewComments: complete.inlineReviewComments.map((comment) => ({ ...comment, line: 4 }))
+      inlineReviewComments: complete.inlineReviewComments.map((comment) => ({
+        ...comment,
+        line: 4
+      }))
     },
     base,
     nextHead
@@ -296,18 +462,24 @@ it('uses stable scan identities across heads and suppresses reconciliation when 
     body: 'redacted',
     findingId: (index + 1).toString(16).padStart(64, '0')
   }));
-  const incomplete = buildPullRequestReview({
-    ...complete,
-    coverage: 'incomplete',
-    analysisState: 'failed',
-    reasons: ['unsupported-file-change'],
-    changedLineRanges: { 'src/a.ts': [{ start: 2, end: 27 }] },
-    inlineReviewComments: beyondLimit,
-    reconciliationFindingKeys: beyondLimit.map((entry) => entry.findingId)
-  }, base, head);
+  const incomplete = buildPullRequestReview(
+    {
+      ...complete,
+      coverage: 'incomplete',
+      analysisState: 'failed',
+      reasons: ['unsupported-file-change'],
+      changedLineRanges: { 'src/a.ts': [{ start: 2, end: 27 }] },
+      inlineReviewComments: beyondLimit,
+      reconciliationFindingKeys: beyondLimit.map((entry) => entry.findingId)
+    },
+    base,
+    head
+  );
   expect(incomplete.reconcileAbsent).toBe(false);
   expect(incomplete.comments).toHaveLength(25);
-  expect(incomplete.activeFindingKeys).toContain(createHash('sha256').update('1a'.padStart(64, '0')).digest('hex'));
+  expect(incomplete.activeFindingKeys).toContain(
+    createHash('sha256').update('1a'.padStart(64, '0')).digest('hex')
+  );
   const ambiguous = buildPullRequestReview(
     { ...complete, reconciliationIdentityComplete: false },
     base,
@@ -316,4 +488,3 @@ it('uses stable scan identities across heads and suppresses reconciliation when 
   expect(ambiguous.reconcileAbsent).toBe(false);
   expect(ambiguous.activeFindingKeys).toEqual([]);
 });
-

@@ -398,6 +398,24 @@ async function readNpmDependencyGraphUncached(
   root: string,
   fileSource?: DependencyFileSource
 ): Promise<NpmDependencyGraph> {
+  // npm-shrinkwrap.json takes precedence over package-lock.json. Until its
+  // authoritative graph is supported end-to-end, never trust the ignored lock.
+  const shrinkwrapPresent = fileSource
+    ? fileSource.hasFile('npm-shrinkwrap.json')
+    : Boolean(
+        await lstat(path.join(root, 'npm-shrinkwrap.json')).catch(
+          (error: unknown) => {
+            if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+              return undefined;
+            throw error;
+          }
+        )
+      );
+  if (shrinkwrapPresent)
+    throw new ToolipError(
+      'Authoritative npm-shrinkwrap.json inventory is not supported; refusing to use package-lock.json.',
+      { code: 'DEPENDENCY_LOCKFILE_UNSUPPORTED' }
+    );
   const lockfiles = [
     ['package-lock.json', 'npm'],
     ['pnpm-lock.yaml', 'pnpm'],

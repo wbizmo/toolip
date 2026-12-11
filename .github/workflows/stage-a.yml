@@ -36,7 +36,7 @@ jobs:
         run: node scripts/verify-node.mjs
       - name: Verify protected scanner source digest before dependency setup
         env:
-          TOOLIP_STAGE_A_SHA256: e5a43994845b622454e16dfdfb201a672a7762568e15978131c774dc6ab5c057
+          TOOLIP_STAGE_A_SHA256: 45b2d14588ee406da2cfaa028bc25d8c9ca82444b341d1d55fa39409871b9c83
         run: node scripts/verify-stage-a-scanner.mjs
       - name: Install protected scanner dependencies without scripts
         env:
@@ -88,7 +88,7 @@ jobs:
       - name: Verify trusted scanner digest and fetch/scan exact PR Git objects
         id: gate
         env:
-          TOOLIP_STAGE_A_SHA256: e5a43994845b622454e16dfdfb201a672a7762568e15978131c774dc6ab5c057
+          TOOLIP_STAGE_A_SHA256: 45b2d14588ee406da2cfaa028bc25d8c9ca82444b341d1d55fa39409871b9c83
           TOOLIP_STAGE_A_PUBLIC_SCOPES: '@babel,@bcoe,@biomejs,@cyclonedx,@esbuild,@gar,@hono,@isaacs,@jridgewell,@modelcontextprotocol,@nodelib,@npmcli,@oxc-project,@rolldown,@sigstore,@tufjs,@types,@vitest'
           TOOLIP_STAGE_A_CARGO_SHA256_POLICY: ${{ vars.TOOLIP_STAGE_A_CARGO_SHA256_POLICY }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -167,7 +167,7 @@ jobs:
               throw new Error('Stage A approval withheld: PR closed or changed during scan');
       - name: Write immutable Stage A run metadata
         env:
-          TOOLIP_STAGE_A_SHA256: e5a43994845b622454e16dfdfb201a672a7762568e15978131c774dc6ab5c057
+          TOOLIP_STAGE_A_SHA256: 45b2d14588ee406da2cfaa028bc25d8c9ca82444b341d1d55fa39409871b9c83
         run: node scripts/write-stage-a-artifact.mjs
       - name: Publish Stage A approval metadata for gated CI
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
