@@ -8,6 +8,38 @@ import {
 } from '../src/core/dependencies/inventory.js';
 
 describe('npm dependency inventory', () => {
+  it('fails closed for authoritative shrinkwrap instead of trusting a conflicting package lock', async () => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-inventory-shrinkwrap-'));
+    try {
+      const lock = (version: string) => JSON.stringify({
+        lockfileVersion: 3,
+        packages: {
+          '': { dependencies: { minimist: '1.2.5' } },
+          'node_modules/minimist': { version }
+        }
+      });
+      await writeFile(path.join(root, 'package-lock.json'), lock('1.2.6'));
+      const packageOnly = await readNpmDependencyGraph(root);
+      expect(packageOnly.complete).toBe(true);
+      expect(packageOnly.packages[0]?.version).toBe('1.2.6');
+      await writeFile(path.join(root, 'npm-shrinkwrap.json'), lock('1.2.5'));
+      await expect(readNpmDependencyGraph(root)).rejects.toMatchObject({
+        code: 'DEPENDENCY_LOCKFILE_UNSUPPORTED'
+      });
+      const files = new Map([
+        ['package-lock.json', lock('1.2.6')],
+        ['npm-shrinkwrap.json', lock('1.2.5')]
+      ]);
+      await expect(readNpmDependencyGraph(root, {
+        files: [...files.keys()],
+        hasFile: (name) => files.has(name),
+        readText: (name) => files.get(name)
+      })).rejects.toMatchObject({ code: 'DEPENDENCY_LOCKFILE_UNSUPPORTED' });
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   it('marks malformed package-map shapes and records incomplete instead of empty graphs', async () => {
     const root = await mkdtemp(
       path.join(os.tmpdir(), 'toolip-inventory-shape-')

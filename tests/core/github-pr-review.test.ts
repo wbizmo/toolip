@@ -261,6 +261,50 @@ describe('GitHub App PR review payload', () => {
       'specific dependency advisory fix evidence below may resolve only its matching prior thread.'
     );
 
+    // A repository-controlled path must not leak credential-shaped text.
+    const token = 'ghp_' + 'abcdefghijklmnopqrstuvwxyz';
+    const installPath = 'node_modules/' + token + '/node_modules/minimist';
+    const redactedImpact = {
+      ...impact,
+      versionChanged: impact.versionChanged.map((change) => ({
+        before: { ...change.before, installPath },
+        after: { ...change.after, installPath }
+      })),
+      fixedAdvisories: impact.fixedAdvisories.map((advisory) => ({
+        ...advisory, installPath
+      }))
+    };
+    const redacted = buildPullRequestReview(
+      { ...scan, inlineReviewComments: [], dependencyImpact: redactedImpact },
+      base, head
+    );
+    expect(redacted.body).not.toContain(token);
+    expect(redacted.body).toContain('[redacted-token]');
+    const rawIdentity = createHash('sha256').update(JSON.stringify([
+      'dependency-advisory', 'npm', 'minimist', installPath, 'CVE-2021-44906'
+    ])).digest('hex');
+    expect(redacted.resolvedFindingKeys).toEqual([
+      createHash('sha256').update(rawIdentity).digest('hex')
+    ]);
+
+    const many = buildPullRequestReview({
+      ...scan,
+      inlineReviewComments: [],
+      dependencyImpact: {
+        ...impact,
+        fixedAdvisories: impact.fixedAdvisories.flatMap((advisory) =>
+          Array.from({ length: 30 }, (_, index) => ({
+            ...advisory,
+            advisoryId: 'CVE-2021-' + (45000 + index)
+          }))
+        )
+      }
+    }, base, head);
+    expect(many.resolvedFindingKeys).toHaveLength(30);
+    expect(many.body).toContain('20 additional verified fixed advisory instance(s)');
+    expect(many.body.match(/lists the new version as fixed/g)).toHaveLength(10);
+    expect(many.body.length).toBeLessThan(65_536);
+
     const duplicatedChanges = [
       ...impact.versionChanged,
       ...impact.versionChanged
