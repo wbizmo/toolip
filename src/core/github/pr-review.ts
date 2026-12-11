@@ -108,11 +108,12 @@ export function buildPullRequestReview(
             advisory.version
           ]);
           const change = versionChangeByIdentity.get(changeKey);
+          const before = change?.before;
+          const after = change?.after;
           if (
-            !change ||
-            change.before.resolutionConfidence !== 'lockfile' ||
-            change.after.resolutionConfidence !== 'lockfile' ||
-            !advisory.fixedVersions.includes(change.after.version)
+            before?.resolutionConfidence !== 'lockfile' ||
+            after?.resolutionConfidence !== 'lockfile' ||
+            !advisory.fixedVersions.includes(after.version)
           )
             return [];
           const identity = createHash('sha256')
@@ -129,8 +130,8 @@ export function buildPullRequestReview(
           return [
             {
               advisory,
-              before: change.before.version,
-              after: change.after.version,
+              before: before.version,
+              after: after.version,
               key: createHash('sha256').update(identity).digest('hex')
             }
           ];
