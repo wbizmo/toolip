@@ -19,7 +19,12 @@ exceptions remain explicit in the existing Toolip policy workflow.
 
 ## Distribution
 
-The IntelliJ 2025.3.3 plugin ZIP passed Linux build and structure checks. Marketplace signing and installed-host verification are tracked in [release validation](../../docs/RELEASE-VALIDATION.md).
+The IntelliJ 2025.3.3 plugin ZIP passed Linux build and structure checks.
+In a compatible IDE, open Settings > Plugins > gear menu > Install Plugin
+from Disk, select the verified ZIP and restart when prompted. Upgrade using
+a newer verified ZIP; disable or uninstall the plugin from the Installed
+plugins tab. Marketplace signing and interactive installed-host verification
+remain separate qualification steps. See [release validation](../../docs/RELEASE-VALIDATION.md).
 
 ## License
 

@@ -10,7 +10,19 @@ The extension uses document-level AST rules with one debounced worker, an eight-
 
 ## Distribution
 
-VSIX signing and installed-host verification are tracked in the [release validation guide](../../docs/RELEASE-VALIDATION.md).
+Install a verified VSIX from the approved editor distribution:
+
+```sh
+code --install-extension "$VERIFIED_VSIX"
+code --list-extensions --show-versions
+```
+
+Upgrade by installing the next verified VSIX. Remove it with
+`code --uninstall-extension wbizmo.toolip-security`. Configure the trusted
+absolute CLI and Node paths again if the installation changes. The native
+host tests passed during Batch 17; VSIX signing and public Marketplace
+publication remain separate qualification steps. See the
+[release validation guide](../../docs/RELEASE-VALIDATION.md).
 
 ## License
 
