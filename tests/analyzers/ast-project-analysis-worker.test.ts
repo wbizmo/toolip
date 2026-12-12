@@ -9,6 +9,7 @@ import {
   analyzeAstSource,
   createAstProjectAnalysis,
   planAstProjectComponents,
+  partitionIndependentAstInputs,
   transitiveImportDigests,
   type AstProjectInput
 } from '../../src/analyzers/ast/source-analysis.js';
@@ -33,6 +34,53 @@ const inputs: AstProjectInput[] = [
 ];
 
 describe('killable AST project analysis', () => {
+  it('partitions only proven independent modules with exact findings and digest parity', async () => {
+    const modules: AstProjectInput[] = Array.from({ length: 7 }, (_, index) => ({
+      filePath: `src/module-${index}.ts`,
+      absolutePath: `/tmp/ast-partition/src/module-${index}.ts`,
+      content:
+        index === 0
+          ? 'import { exec } from "node:child_process"; export const result = exec(process.env.INPUT ?? "");'
+          : 'export const value = 1;'
+    }));
+    const batches = await partitionIndependentAstInputs(modules, 3);
+    expect(batches?.map((batch) => batch.length)).toEqual([3, 3, 1]);
+    const expected = analyzeAstProjectByComponents(modules);
+    const findings = new Map();
+    const components = new Map();
+    const dependencies = new Map();
+    for (const batch of batches ?? []) {
+      const actual = analyzeAstProjectByComponents(batch);
+      for (const [key, value] of actual.findingsByPath) findings.set(key, value);
+      for (const [key, value] of actual.componentDigests) components.set(key, value);
+      for (const [key, value] of actual.dependencyDigests) dependencies.set(key, value);
+    }
+    expect(findings).toEqual(expected.findingsByPath);
+    expect(components).toEqual(expected.componentDigests);
+    expect(dependencies).toEqual(expected.dependencyDigests);
+  });
+
+  it('refuses unsafe partitioning of connected, ambient, script or referenced inputs', async () => {
+    const safe: AstProjectInput = {
+      filePath: 'src/safe.ts',
+      absolutePath: '/tmp/ast-partition/src/safe.ts',
+      content: 'export const safe = 1;'
+    };
+    for (const content of [
+      'import { safe } from "./safe.js"; export const value = safe;',
+      'export {}; declare global { interface Shared {} }',
+      'interface Shared {}',
+      '/// <reference path="./safe.ts" />\nexport const value = 1;',
+      'import "third-party"; export const value = 1;'
+    ]) {
+      expect(await partitionIndependentAstInputs([
+        safe,
+        { filePath: 'src/other.ts', absolutePath: '/tmp/ast-partition/src/other.ts', content }
+      ], 1)).toBeUndefined();
+    }
+    expect(await partitionIndependentAstInputs([safe, safe], 1)).toBeUndefined();
+  });
+
   it('plans independent modules beyond the single-program byte budget', () => {
     const padding = '/*' + 'x'.repeat(1024 * 1024) + '*/';
     const largeInputs = Array.from({ length: 65 }, (_, index) => ({
