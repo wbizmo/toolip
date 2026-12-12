@@ -3,11 +3,36 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  assertNpmLockEntryLimit,
   readNpmDependencyGraph,
   readNpmDependencyInventory
 } from '../src/core/dependencies/inventory.js';
 
 describe('npm dependency inventory', () => {
+  it('allows the root metadata entry in addition to the exact dependency limit', () => {
+    const packages = {
+      '': { version: '1.0.0' },
+      'node_modules/a': { version: '1.0.0' },
+      'node_modules/b': { version: '1.0.0' }
+    };
+    expect(() => assertNpmLockEntryLimit(packages, 2)).not.toThrow();
+    expect(() => assertNpmLockEntryLimit(packages, 1)).toThrow(
+      '1-entry limit'
+    );
+  });
+
+  it('counts malformed and workspace records against the dependency limit', () => {
+    const packages = Object.assign(Object.create(null), {
+      '': {},
+      'packages/workspace': {},
+      'node_modules/broken': null
+    });
+    expect(() => assertNpmLockEntryLimit(packages, 2)).not.toThrow();
+    expect(() => assertNpmLockEntryLimit(packages, 1)).toThrow(
+      '1-entry limit'
+    );
+  });
+
   it('fails closed for authoritative shrinkwrap instead of trusting a conflicting package lock', async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-inventory-shrinkwrap-'));
     try {
