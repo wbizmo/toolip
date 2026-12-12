@@ -19,9 +19,13 @@ describe('verify-node.mjs (issue #92 negative/positive fixtures)', () => {
     ['24.22.0', 1],
     ['23.5.0', 1],
     ['25.0.0', 1],
-    ['22.23.4', 0],
-    ['24.22.1', 0],
-    ['24.22.2', 0]
+    ['22.23.4', 1],
+    ['24.22.1', 1],
+    ['24.22.2', 1],
+    ['24.23.0', 1],
+    ['22.24.0', 0],
+    ['24.24.0', 0],
+    ['24.24.1', 0]
   ])('version %s exits %i', (version, code) => {
     expect(run(version).status).toBe(code);
   });
@@ -37,7 +41,7 @@ describe('verify-node.mjs (issue #92 negative/positive fixtures)', () => {
       path.join(dir, 'security/runtime-floors.json')
     );
     cpSync('package.json', path.join(dir, 'package.json'));
-    const result = run('24.22.2', path.join(dir, 'scripts/verify-node.mjs'));
+    const result = run('24.24.0', path.join(dir, 'scripts/verify-node.mjs'));
     expect(result.stderr).toBe('');
     expect(result.status).toBe(0);
   });
