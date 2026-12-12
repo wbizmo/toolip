@@ -1,4 +1,33 @@
-# Scale benchmark methodology
+# Toolip benchmarks
+
+## Scale results — December 12, 2026
+
+Linux x64, Node.js 24.24.0. Exact synthetic workloads, scanner revisions and resource measurements are recorded in the JSONL evidence. No provider requests were needed.
+
+| Workload | Measured wall time | Result |
+| --- | ---: | --- |
+| 500k npm dependencies, converging | 62.332s shared / 75.229s independent | Complete; 500,001 edges |
+| 1M npm dependencies, wide | 121.146s shared / 148.841s independent | Complete; 1M edges |
+| 1M source files, cold scorecard | 870.037s | 1,000,003 eligible and scanned; 100/100 planted findings; zero skipped or failed |
+| 2M files, bounded stress | 211.854s | 4,000 samples; 40/40 planted findings |
+| 5M files, bounded stress | 529.307s | 10,000 samples; 100/100 planted findings |
+| 10M files, bounded stress | 792.568s | 20,000 samples; 200/200 planted findings |
+
+Dependency rows time shared/independent graph operations, not a repository scan. The 1M scorecard includes discovery, snapshot and security analysis; fixture preparation and cleanup are outside that timing. Peak sampled process RSS was 3,963,342,848 bytes.
+
+Bounded stress creates disjoint 100k-file shards, verifies every path and size using the production walker, reads and hashes a deterministic 0.2% sample, runs local AST/secret/config checks on that sample, then removes the shard. Elapsed time includes creation, discovery, sample analysis and cleanup. Peak process RSS at 10M was 693,882,880 bytes. Planted AST cases are intentionally included in the sample. This measures cumulative sharded stress, not a single simultaneous multi-million-file tree or cross-shard dataflow. Full 2M scorecard attempts returned incomplete; 24-hour soak is not yet completed.
+
+### Raw measurements
+
+- [500k npm graph](benchmarks/batch19-20261212/npm-500k-render-20261212.jsonl)
+- [1M npm graph](benchmarks/batch19-20261212/npm-1m-render-20261212.jsonl)
+- [1M full scorecard](benchmarks/batch19-20261212/repository-1m-vercel-20261212.jsonl)
+- [2M and 5M bounded stress](benchmarks/batch19-20261212/vercel-bounded-2m-5m-results-20261212.jsonl)
+- [10M bounded stress](benchmarks/batch19-20261212/vercel-bounded-10m-results-20261212.jsonl)
+
+Read [methodology](BENCHMARK-METHODOLOGY.md) and [fixture definitions](BENCHMARK-FIXTURES.md) for reproducibility. Single-run results are not percentiles.
+
+## Historical measurements
 
 ## PR #104 local baseline (2026-11-14)
 
