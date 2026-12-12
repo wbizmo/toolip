@@ -152,10 +152,9 @@ export async function buildSecurityScorecard(
     );
   } else {
     findings.push(...gitOutcome.value.findings);
-    gitDimension = measuredDimension(
-      calculateFindingHealth(gitOutcome.value.findings),
-      gitOutcome.value.findings.length
-    );
+    gitDimension = gitOutcome.value.summary.ignoreStatus === 'unknown'
+      ? unmeasuredDimension('unavailable', 'Git ignore and tracked-file state could not be verified.')
+      : measuredDimension(calculateFindingHealth(gitOutcome.value.findings), gitOutcome.value.findings.length);
   }
 
   const score = calculateScore({

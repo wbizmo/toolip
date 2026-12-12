@@ -1,3 +1,5 @@
+import ignore from 'ignore';
+import { runGit } from './git/safe-git.js';
 import { access, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { Finding } from '../contracts/finding.js';
@@ -14,6 +16,8 @@ export type GitAuditResult = {
     gitignorePresent: boolean;
     envIgnored: boolean;
     pemIgnored: boolean;
+    ignoreStatus?: 'observed' | 'staged-policy-only' | 'unknown';
+    trackedSensitiveFiles?: number;
   };
 };
 
@@ -76,8 +80,46 @@ export async function runGitAudit(
     }
   }
 
-  const envIgnored = ignoresPattern(gitignoreContent, '.env') || ignoresPattern(gitignoreContent, '.env.*');
-  const pemIgnored = ignoresPattern(gitignoreContent, '*.pem') || ignoresPattern(gitignoreContent, '.pem');
+  const envProbes = ['.env', '.env.local', '.env.production'];
+  const pemProbes = ['server.pem', 'private.key'];
+  let envIgnored = false;
+  let pemIgnored = false;
+  let trackedSensitiveFiles = 0;
+  let ignoreStatus: 'observed' | 'staged-policy-only' | 'unknown' = 'unknown';
+  if (stagedGitignore) {
+    if (stagedGitignore.content !== null) {
+      const matcher = ignore().add(stagedGitignore.content);
+      envIgnored = envProbes.every(probe => matcher.ignores(probe));
+      pemIgnored = pemProbes.every(probe => matcher.ignores(probe));
+      ignoreStatus = 'staged-policy-only';
+    }
+  } else {
+    const observation = await observeGit(context.root, [...envProbes, ...pemProbes]);
+    if (observation) {
+      ignoreStatus = 'observed';
+      envIgnored = envProbes.every(probe => observation.ignored.has(probe));
+      pemIgnored = pemProbes.every(probe => observation.ignored.has(probe));
+      for (const file of observation.tracked) {
+        if (/(^|\\/)\\.env\\.(example|sample|template|dist|defaults)$/i.test(file)) continue;
+        for (const pattern of dangerousFilePatterns) {
+          if (!pattern.regex.test(file)) continue;
+          trackedSensitiveFiles++;
+          findings.push({
+            ...gitFinding(`TOOLIP-GIT-TRACKED-${pattern.id}-${file.toUpperCase().replaceAll(/[^A-Z0-9]/g, '-')}`,
+              'Sensitive file is tracked by Git', pattern.severity,
+              'The path is in the Git index; ignore rules do not protect tracked files.',
+              'Remove the file from the index and rotate any exposed credentials.'),
+            ruleId: `TOOLIP-GIT-TRACKED-${pattern.id}`,
+            location: { file }
+          });
+        }
+      }
+    } else {
+      findings.push(gitFinding('TOOLIP-GIT-STATUS-UNKNOWN', 'Git status unknown', 'low',
+        'Git ignore and tracked-file status could not be verified; no protection is assumed.',
+        'Run the audit in a Git working tree.'));
+    }
+  }
 
   if (!gitignorePresent) {
     findings.push(gitFinding(
@@ -116,7 +158,9 @@ export async function runGitAudit(
       dangerousFiles: findings.filter((finding) => finding.location?.file).length,
       gitignorePresent,
       envIgnored,
-      pemIgnored
+      pemIgnored,
+      ignoreStatus,
+      trackedSensitiveFiles
     }
   };
 }
@@ -150,10 +194,26 @@ async function exists(filePath: string): Promise<boolean> {
   }
 }
 
-function ignoresPattern(gitignore: string, pattern: string): boolean {
-  return gitignore
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .some((line) => line === pattern || line.includes(pattern));
+async function observeGit(root: string, probes: string[]): Promise<{ ignored: Set<string>; tracked: string[] } | undefined> {
+  try {
+    const check = await runGit(['check-ignore', '--no-index', '-v', '-n', '-z', '--stdin'], {
+      cwd: root, timeoutMs: 15000, maxBuffer: 16 * 1024 * 1024, input: probes.join('\0') + '\0'
+    });
+    if (check.code !== 0 && check.code !== 1) return undefined;
+    const parts = new TextDecoder('utf-8', { fatal: true }).decode(check.stdout).split('\0');
+    if (parts.pop() !== '' || parts.length !== probes.length * 4) return undefined;
+    const seen = new Set<string>();
+    const ignored = new Set<string>();
+    for (let i = 0; i < parts.length; i += 4) {
+      const [source, , pattern, pathname] = parts.slice(i, i + 4);
+      if (!pathname || !probes.includes(pathname) || seen.has(pathname)) return undefined;
+      seen.add(pathname);
+      if (source && pattern && !pattern.startsWith('!')) ignored.add(pathname);
+    }
+    const ls = await runGit(['ls-files', '-z', '--'], { cwd: root, maxBuffer: 64 * 1024 * 1024 });
+    if (ls.code !== 0) return undefined;
+    const tracked = new TextDecoder('utf-8', { fatal: true }).decode(ls.stdout).split('\0');
+    if (tracked.pop() !== '') return undefined;
+    return { ignored, tracked };
+  } catch { return undefined; }
 }

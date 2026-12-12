@@ -48,7 +48,8 @@ const defaultRuntime: UpgradePrRuntime = {
     const result = await execFileAsync(command, args, {
       cwd,
       encoding: 'utf8',
-      maxBuffer: 16 * 1024 * 1024
+      maxBuffer: 16 * 1024 * 1024,
+      timeout: 5 * 60 * 1000
     });
 
     return {
@@ -162,6 +163,7 @@ export async function createUpgradePullRequest(
     );
 
     await updateLockfile(manager, worktree, runtime);
+    await installFrozenDependencies(manager, worktree, runtime);
     await runTests(manager, worktree, runtime);
 
     await runtime.exec(
@@ -350,6 +352,29 @@ async function updateLockfile(
     ['install', '--ignore-scripts', '--non-interactive'],
     cwd
   );
+}
+
+async function installFrozenDependencies(
+  manager: Exclude<PackageManager, 'unknown'>,
+  cwd: string,
+  runtime: UpgradePrRuntime
+): Promise<void> {
+  if (manager === 'npm') {
+    await runtime.exec('npm', ['ci', '--ignore-scripts'], cwd);
+    return;
+  }
+  if (manager === 'pnpm') {
+    await runtime.exec('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], cwd);
+    return;
+  }
+  const version = (await runtime.exec('yarn', ['--version'], cwd)).stdout.trim();
+  const valid = semver.valid(version);
+  if (!valid || !(semver.satisfies(valid, '>=1.22.0 <2') || semver.satisfies(valid, '>=2 <5'))) {
+    throw new ToolipError('Unsupported Yarn version for frozen dependency installation.', { code: 'UPGRADE_PACKAGE_MANAGER_VERSION_UNSUPPORTED', exitCode: 1 });
+  }
+  await runtime.exec('yarn', semver.major(valid) >= 2
+    ? ['install', '--immutable', '--mode=skip-build']
+    : ['install', '--frozen-lockfile', '--ignore-scripts', '--non-interactive'], cwd);
 }
 
 async function runTests(
