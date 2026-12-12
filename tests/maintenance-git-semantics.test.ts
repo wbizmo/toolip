@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -18,7 +18,7 @@ describe('maintenance Git semantics (#41/#42)',()=>{
       git('config','core.hooksPath','.custom-hooks');
       const dir=path.join(root,'.custom-hooks');await mkdir(dir);
       const file=path.join(dir,'pre-commit');await writeFile(file,'#!/bin/sh\nexit 0\n');
-      expect(await installPreCommitHook(root)).toBe(file);
+      expect(await realpath(await installPreCommitHook(root))).toBe(await realpath(file));
       await installPreCommitHook(root);
       const text=await readFile(file,'utf8');
       expect(text.indexOf('>>> toolip managed')).toBeLessThan(text.indexOf('exit 0'));
