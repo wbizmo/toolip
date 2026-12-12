@@ -10,6 +10,13 @@ const read = <T>(file: string): T =>
   JSON.parse(readFileSync(file, 'utf8')) as T;
 
 describe('assessNodeRuntime (issue #92)', () => {
+  it.each(['22.23.4', '24.22.2', '24.23.0'])(
+    'rejects %s before the December security release',
+    (version) => {
+      expect(assessNodeRuntime(version).status).toBe('unpatched');
+    }
+  );
+
   it.each(['22.23.4', '22.24.0', '24.22.1', '24.22.2', 'v24.30.0'])(
     'accepts patched %s',
     (version) => {
