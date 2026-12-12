@@ -142,3 +142,22 @@ describe('JetBrains release metadata identity', () => {
     ).toBe(false);
   });
 });
+
+describe('reviewed manual release workflow identities', () => {
+  it.each(['github-release.yml', 'publish.yml'])(
+    'models the exact reviewed %s but rejects changed commands',
+    (file) => {
+      const sourcePath = '.github/workflows/' + file;
+      const source = readFileSync(sourcePath, 'utf8');
+      const reasons: string[] = [];
+      expect(scanText(sourcePath, source, reasons)).toEqual([]);
+      expect(reasons).not.toContain('unverified-npm-resolution:' + sourcePath);
+      const changed: string[] = [];
+      scanText(sourcePath, source.replace('npm ci --ignore-scripts', 'npm install'), changed);
+      expect(changed).toContain('unverified-npm-resolution:' + sourcePath);
+      const copied: string[] = [];
+      scanText('.github/workflows/copied.yml', source, copied);
+      expect(copied).toContain('unverified-npm-resolution:.github/workflows/copied.yml');
+    }
+  );
+});
