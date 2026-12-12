@@ -22,7 +22,7 @@
     "dev": "tsx src/index.ts",
     "build": "tsc",
     "start": "node dist/src/index.js",
-    "test": "vitest run",
+    "test": "vitest run && node --test tests/release-artifacts.test.mjs",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage --exclude tests/core/watch.test.ts",
     "benchmark:scale": "node --import tsx scripts/benchmark-dependency-graph.ts",

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, writeFile, rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -83,5 +84,15 @@ test('rejects symlinked assets', { skip: process.platform === 'win32' }, async (
     await rm(file);
     await symlink(path.join(dir, manifest.assets[1].name), file);
     await assert.rejects(verifyReleaseArtifacts(dir, identity, digest));
+  });
+});
+
+test('rejects a FIFO asset without waiting for a writer', { skip: process.platform === 'win32', timeout: 5000 }, async () => {
+  await fixture(async ({ dir, manifest, writeManifest }) => {
+    const digest = await writeManifest();
+    const file = path.join(dir, manifest.assets[0].name);
+    await rm(file);
+    execFileSync('mkfifo', [file]);
+    await assert.rejects(verifyReleaseArtifacts(dir, identity, digest), /Unsafe/);
   });
 });

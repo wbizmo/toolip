@@ -71,7 +71,9 @@ describe('killable AST project analysis', () => {
       'export {}; declare global { interface Shared {} }',
       'interface Shared {}',
       '/// <reference path="./safe.ts" />\nexport const value = 1;',
-      'import "third-party"; export const value = 1;'
+      'import "third-party"; export const value = 1;',
+      'import cp = require("./bridge.cjs"); export const value = cp;',
+      'export type T = import("./safe.js").T;'
     ]) {
       expect(await partitionIndependentAstInputs([
         safe,
@@ -80,6 +82,28 @@ describe('killable AST project analysis', () => {
     }
     expect(await partitionIndependentAstInputs([safe, safe], 1)).toBeUndefined();
   });
+
+  it.each([planAstProjectInWorker, analyzeAstProjectInWorker])(
+    'rejects connected partition candidates inside the worker',
+    async (run) => {
+      await expect(run(inputs, { timeoutMs: 20_000 }, true)).rejects.toThrow(/cannot be partitioned/);
+      expect(getAstWorkerQueueMetrics()).toMatchObject({ active: 0, queued: 0 });
+    }, 25_000
+  );
+
+  it.each([planAstProjectInWorker, analyzeAstProjectInWorker])(
+    'terminates independent partition proof when cancelled',
+    async (run) => {
+      const controller = new AbortController();
+      const result = run([{ filePath: 'src/proof.ts', absolutePath: '/tmp/ast-partition/proof.ts', content: 'export const value = 1;' }], {
+        signal: controller.signal,
+        timeoutMs: 20_000,
+        onWorkerStarted: () => controller.abort()
+      }, true);
+      await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+      expect(getAstWorkerQueueMetrics()).toMatchObject({ active: 0, queued: 0 });
+    }, 25_000
+  );
 
   it('plans independent modules beyond the single-program byte budget', () => {
     const padding = '/*' + 'x'.repeat(1024 * 1024) + '*/';

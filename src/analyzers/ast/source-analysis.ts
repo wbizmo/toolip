@@ -3342,11 +3342,10 @@ function containsProjectWideModuleDeclaration(
 }
 
 /**
- * Prove that every input is an independent external module before dividing a
- * large snapshot. Never cut import-connected or global symbol environments.
- * The bounded proof cache stores only parser classifications, not findings.
+ * Check aggregate path identity and byte limits before batching. This phase
+ * performs no TypeScript parsing; every batch must subsequently prove independence.
  */
-export async function partitionIndependentAstInputs(
+export async function partitionAstInputMetadata(
   inputs: readonly AstProjectInput[],
   batchSize = 50_000,
   options: { signal?: AbortSignal; deadline?: number } = {}
@@ -3360,7 +3359,6 @@ export async function partitionIndependentAstInputs(
     throw new RangeError('AST independent partition input budget exceeded');
   const paths = new Set<string>();
   const absolutePaths = new Set<string>();
-  const classifications = new Map<string, boolean>();
   let totalBytes = 0;
   for (const [index, input] of inputs.entries()) {
     if (index % 1024 === 0) {
@@ -3373,6 +3371,10 @@ export async function partitionIndependentAstInputs(
           name: 'TimeoutError'
         });
       await new Promise<void>((resolve) => setImmediate(resolve));
+      if (options.signal?.aborted)
+        throw Object.assign(new Error('AST partition cancelled'), { name: 'AbortError' });
+      if (options.deadline !== undefined && Date.now() >= options.deadline)
+        throw Object.assign(new Error('AST partition timed out'), { name: 'TimeoutError' });
     }
     totalBytes += Buffer.byteLength(input.content);
     if (totalBytes > MAX_COMPONENT_PLANNING_BYTES)
@@ -3388,6 +3390,30 @@ export async function partitionIndependentAstInputs(
       return undefined;
     paths.add(input.filePath);
     absolutePaths.add(absolute);
+  }
+  const batches: AstProjectInput[][] = [];
+  for (let offset = 0; offset < inputs.length; offset += batchSize)
+    batches.push(inputs.slice(offset, offset + batchSize));
+  return batches;
+}
+
+/** Parse and prove independence only inside the caller's killable analysis worker. */
+export async function partitionIndependentAstInputs(
+  inputs: readonly AstProjectInput[],
+  batchSize = 50_000,
+  options: { signal?: AbortSignal; deadline?: number } = {}
+): Promise<AstProjectInput[][] | undefined> {
+  const batches = await partitionAstInputMetadata(inputs, batchSize, options);
+  if (!batches) return undefined;
+  const classifications = new Map<string, boolean>();
+  for (const [index, input] of inputs.entries()) {
+    if (index % 1024 === 0) {
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (options.signal?.aborted)
+        throw Object.assign(new Error('AST partition cancelled'), { name: 'AbortError' });
+      if (options.deadline !== undefined && Date.now() >= options.deadline)
+        throw Object.assign(new Error('AST partition timed out'), { name: 'TimeoutError' });
+    }
     const key =
       input.content.length <= 4096
         ? `${path.extname(input.absolutePath)}\0${input.content}`
@@ -3415,9 +3441,6 @@ export async function partitionIndependentAstInputs(
     }
     if (!independent) return undefined;
   }
-  const batches: AstProjectInput[][] = [];
-  for (let offset = 0; offset < inputs.length; offset += batchSize)
-    batches.push(inputs.slice(offset, offset + batchSize));
   return batches;
 }
 
@@ -3433,6 +3456,19 @@ function localModuleSpecifiers(sourceFile: ts.SourceFile): string[] {
       ts.isStringLiteralLike(node.moduleSpecifier)
     )
       result.add(node.moduleSpecifier.text);
+    if (
+      ts.isImportEqualsDeclaration(node) &&
+      ts.isExternalModuleReference(node.moduleReference) &&
+      node.moduleReference.expression &&
+      ts.isStringLiteralLike(node.moduleReference.expression)
+    )
+      result.add(node.moduleReference.expression.text);
+    if (
+      ts.isImportTypeNode(node) &&
+      ts.isLiteralTypeNode(node.argument) &&
+      ts.isStringLiteralLike(node.argument.literal)
+    )
+      result.add(node.argument.literal.text);
     if (ts.isCallExpression(node) && node.arguments.length > 0) {
       const target = node.expression;
       const isImport = target.kind === ts.SyntaxKind.ImportKeyword;
