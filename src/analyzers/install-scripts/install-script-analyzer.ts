@@ -179,7 +179,7 @@ export class InstallScriptAnalyzer implements Analyzer {
             evidence: [
               {
                 summary:
-                  `${lifecycleName}: ${command.slice(0, 240)}`,
+                  `${lifecycleName}: [command redacted]`,
                 fingerprint:
                   `${dependency.installPath}:${dependency.version}:` +
                   `${lifecycleName}:${signal.id}`
@@ -194,8 +194,7 @@ export class InstallScriptAnalyzer implements Analyzer {
               installPath: dependency.installPath,
               direct: dependency.direct,
               development: dependency.development,
-              lifecycle: lifecycleName,
-              command
+              lifecycle: lifecycleName
             }
           });
         }

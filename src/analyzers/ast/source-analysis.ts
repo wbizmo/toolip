@@ -194,20 +194,6 @@ function findingLocation(
   };
 }
 
-function evidenceExcerpt(
-  sourceFile: ts.SourceFile,
-  node: ts.Node
-): string {
-  const text = node
-    .getText(sourceFile)
-    .replaceAll(/\s+/g, ' ')
-    .trim();
-
-  return text.length <= 180
-    ? text
-    : `${text.slice(0, 177)}...`;
-}
-
 function createFinding(
   sourceFile: ts.SourceFile,
   node: ts.Node,
@@ -230,7 +216,7 @@ function createFinding(
     location,
     evidence: [
       {
-        summary: evidenceExcerpt(sourceFile, node),
+        summary: `[source expression redacted; ${ts.SyntaxKind[node.kind]}]`,
         fingerprint
       }
     ],
