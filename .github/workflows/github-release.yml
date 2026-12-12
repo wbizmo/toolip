@@ -43,10 +43,13 @@ jobs:
           node-version: '24.24.0'
           check-latest: false
       - name: Verify source and runtime identity
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
         env:
-          REQUESTED_VERSION: ${{ inputs.version }}
           EXPECTED_PLATFORM: ${{ matrix.platform }}
-        run: node -e "if (require('./package.json').version !== process.env.REQUESTED_VERSION || process.platform + '-' + process.arch !== process.env.EXPECTED_PLATFORM) process.exit(1)"
+        with:
+          script: |
+            const { version } = require('./package.json');
+            if (version !== context.payload.inputs.version || process.platform + '-' + process.arch !== process.env.EXPECTED_PLATFORM) throw new Error('Release source or platform mismatch');
       - run: node scripts/verify-node.mjs
       - run: npm ci --ignore-scripts
       - run: npm audit signatures
@@ -77,11 +80,13 @@ jobs:
           node-version: '24.24.0'
           check-latest: false
       - name: Verify requested release metadata
-        env:
-          REQUESTED_VERSION: ${{ inputs.version }}
-        run: |
-          node -e "const fs=require('node:fs'); const {version}=require('./package.json'); if(version!==process.env.REQUESTED_VERSION || !fs.readFileSync('CHANGELOG.md','utf8').includes('## '+version+' -') || !fs.readFileSync('RELEASE_NOTES_v'+version+'.md','utf8').startsWith('# ')) process.exit(1)"
-          node scripts/verify-node.mjs
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { version } = require('./package.json');
+            if (version !== context.payload.inputs.version || !/^\d+\.\d+\.\d+$/.test(version) || !fs.readFileSync('CHANGELOG.md', 'utf8').includes('## ' + version + ' -') || !fs.readFileSync('RELEASE_NOTES_v' + version + '.md', 'utf8').startsWith('# ')) throw new Error('Release metadata mismatch');
+      - run: node scripts/verify-node.mjs
       - run: npm ci --ignore-scripts
       - run: npm audit signatures
       - run: npm run release:check
