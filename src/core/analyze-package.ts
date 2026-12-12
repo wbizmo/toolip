@@ -5,7 +5,7 @@ import type { DependencyInfo, PackageHealth } from './dependency-types.js';
 
 function cleanInstalledVersion(version: string): string | null {
   if (version === 'latest') return null;
-  return semver.coerce(version)?.version ?? null;
+  return semver.valid(version);
 }
 
 function isOutdated(installedVersion: string, latestVersion: string | null): boolean {

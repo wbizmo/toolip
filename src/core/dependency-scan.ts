@@ -25,6 +25,7 @@ export type DependencyScanResult = {
 type DependencyScanInputs = {
   dependencies: DependencyInfo[];
   totalDependencies: number;
+  manifestOnly?: boolean;
 };
 
 function dependencyKey(dependency: Pick<DependencyIdentity, 'name' | 'version'>): string {
@@ -66,7 +67,8 @@ async function readDependencyScanInputs(root: string): Promise<DependencyScanInp
     const dependencies = await readDependencies(root);
     return {
       dependencies,
-      totalDependencies: dependencies.length
+      totalDependencies: dependencies.length,
+      manifestOnly: true
     };
   }
 }
@@ -81,7 +83,10 @@ export async function scanDependencies(root: string): Promise<DependencyScanResu
   const packages = await mapConcurrent(
     inputs.dependencies,
     8,
-    (dependency) => analyzePackage(dependency)
+    async (dependency) => {
+      const pkg = await analyzePackage(dependency);
+      return inputs.manifestOnly ? { ...pkg, installedVersion: 'unknown', declaredVersion: dependency.version, outdated: false, deprecated: false } : pkg;
+    }
   );
   const findings = packages.flatMap(packageToFindings);
 

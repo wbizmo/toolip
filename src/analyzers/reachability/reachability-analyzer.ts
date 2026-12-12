@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type {
   Analyzer,
   AnalyzerContext,
@@ -23,6 +24,8 @@ const codeExtensions = new Set([
 
 export type PackageReachability = {
   packageName: string;
+  version: string;
+  installPath: string;
   state:
     | 'reachable'
     | 'possibly-reachable'
@@ -37,6 +40,7 @@ export type PackageReachability = {
 };
 
 export class ReachabilityAnalyzer implements Analyzer {
+  readonly isolation = { module: import.meta.url, exportName: 'ReachabilityAnalyzer' };
   readonly id = 'package-reachability';
   readonly version = '1.0.0';
 
@@ -51,6 +55,7 @@ export class ReachabilityAnalyzer implements Analyzer {
     const reader = new TextFileReader();
     const warnings: string[] = [];
 
+    const byInstallPath = new Map(dependencies.map(dependency => [dependency.installPath, dependency]));
     const references = new Map<
       string,
       PackageReachability['references']
@@ -82,25 +87,37 @@ export class ReachabilityAnalyzer implements Analyzer {
         file.relativePath,
         read.content
       )) {
-        const current =
-          references.get(reference.packageName) ?? [];
+        // Resolve static imports to the nearest exact npm lockfile instance.
+        // This is lockfile-model evidence, not proof of runtime resolution.
+        let cursor = path.posix.dirname(file.relativePath);
+        let instance: (typeof dependencies)[number] | undefined;
+        while (true) {
+          const candidate = cursor === '.' ? `node_modules/${reference.packageName}` : `${cursor}/node_modules/${reference.packageName}`;
+          instance = byInstallPath.get(candidate);
+          if (instance || cursor === '.') break;
+          cursor = path.posix.dirname(cursor);
+        }
+        if (!instance) continue;
+        const current = references.get(instance.id) ?? [];
 
         current.push({
           ...reference,
           file: file.relativePath
         });
 
-        references.set(reference.packageName, current);
+        references.set(instance.id, current);
       }
     }
 
     const packageStates = dependencies.map(
       (dependency): PackageReachability => {
         const packageReferences =
-          references.get(dependency.name) ?? [];
+          references.get(dependency.id) ?? [];
 
         return {
           packageName: dependency.name,
+          version: dependency.version,
+          installPath: dependency.installPath,
           state:
             packageReferences.length > 0
               ? 'reachable'
@@ -117,7 +134,7 @@ export class ReachabilityAnalyzer implements Analyzer {
     const findings: Finding[] = packageStates
       .filter((item) => item.state === 'reachable')
       .map((item) => ({
-        id: `TLP-REACH-${item.packageName
+        id: `TLP-REACH-${item.installPath
           .toUpperCase()
           .replaceAll(/[^A-Z0-9]/g, '-')}`,
         ruleId: 'TLP-REACH-001',
@@ -126,7 +143,7 @@ export class ReachabilityAnalyzer implements Analyzer {
         severity: 'info',
         confidence: 'high',
         message:
-          `${item.packageName} is imported or required by project source files.`,
+          `${item.packageName}@${item.version} is the lockfile instance selected by observed static imports; runtime resolution may differ.`,
         source: 'typescript-ast',
         evidence: item.references.slice(0, 20).map(
           (reference) => ({
@@ -140,6 +157,9 @@ export class ReachabilityAnalyzer implements Analyzer {
         ),
         metadata: {
           package: item.packageName,
+          installedVersion: item.version,
+          installPath: item.installPath,
+          resolution: 'lockfile-static',
           state: item.state,
           direct: item.direct,
           development: item.development,

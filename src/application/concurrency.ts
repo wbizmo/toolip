@@ -1,3 +1,5 @@
+export const MAX_CONCURRENT_OPERATIONS = 32;
+
 export async function mapConcurrent<T, R>(
   items: readonly T[],
   concurrency: number,

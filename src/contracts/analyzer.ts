@@ -3,6 +3,7 @@ import type { Finding } from './finding.js';
 export type AnalyzerContext = {
   root: string;
   signal?: AbortSignal;
+  deadlineAt?: number;
   cache?: AnalyzerCache;
   options?: Record<string, unknown>;
 };
@@ -20,8 +21,11 @@ export type AnalyzerResult = {
   metadata?: Record<string, unknown>;
 };
 
+export type AnalyzerIsolation = { module: string; exportName: string };
+
 export interface Analyzer {
   readonly id: string;
   readonly version: string;
+  readonly isolation?: AnalyzerIsolation;
   analyze(context: AnalyzerContext): Promise<AnalyzerResult>;
 }

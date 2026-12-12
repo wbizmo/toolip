@@ -1,3 +1,5 @@
+import { setTimeout as delay } from 'node:timers/promises';
+
 export type DepsDevVersionResponse = {
   versionKey?: {
     system?: string;
@@ -108,47 +110,33 @@ export class DepsDevClient {
     pathname: string,
     outerSignal?: AbortSignal
   ): Promise<T> {
-    const controller = new AbortController();
-    const timeout = setTimeout(
-      () => controller.abort(),
-      this.timeoutMs
-    );
-
-    const abort = (): void => controller.abort();
-    outerSignal?.addEventListener(
-      'abort',
-      abort,
-      {
-        once: true
+    outerSignal?.throwIfAborted();
+    const timeout = AbortSignal.timeout(this.timeoutMs);
+    const signal = outerSignal ? AbortSignal.any([outerSignal, timeout]) : timeout;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      signal.throwIfAborted();
+      const response = await this.fetchImplementation(`${this.endpoint}${pathname}`, {
+        headers: { accept: 'application/json', 'user-agent': 'toolip' },
+        signal,
+        redirect: 'error'
+      });
+      if (response.ok) return (await response.json()) as T;
+      const status = response.status;
+      const rawRetry = response.headers.get('retry-after');
+      await response.body?.cancel();
+      if (attempt < 2 && (status === 429 || status === 502 || status === 503 || status === 504)) {
+        const retryMs = rawRetry === null
+          ? 250 * (attempt + 1)
+          : /^\d+$/.test(rawRetry)
+            ? Number(rawRetry) * 1000
+            : Math.max(0, Date.parse(rawRetry) - Date.now());
+        if (Number.isFinite(retryMs) && retryMs <= 3000) {
+          await delay(retryMs, undefined, { signal });
+          continue;
+        }
       }
-    );
-
-    try {
-      const response =
-        await this.fetchImplementation(
-          `${this.endpoint}${pathname}`,
-          {
-            headers: {
-              accept: 'application/json',
-              'user-agent': 'toolip'
-            },
-            signal: controller.signal
-          }
-        );
-
-      if (!response.ok) {
-        throw new Error(
-          `deps.dev request failed with HTTP ${response.status}.`
-        );
-      }
-
-      return (await response.json()) as T;
-    } finally {
-      clearTimeout(timeout);
-      outerSignal?.removeEventListener(
-        'abort',
-        abort
-      );
+      throw new Error(`deps.dev request failed with HTTP ${status}.`);
     }
+    throw new Error('deps.dev request retry limit reached.');
   }
 }

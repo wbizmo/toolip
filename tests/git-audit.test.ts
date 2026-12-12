@@ -95,6 +95,7 @@ describe('git security', () => {
     const hookPath = path.join(hooksDir, 'pre-commit');
 
     try {
+      await initGit(root);
       await mkdir(hooksDir, { recursive: true });
       await writeFile(
         hookPath,
@@ -107,7 +108,8 @@ describe('git security', () => {
 
       const installed = await readFile(hookPath, 'utf8');
       expect(installed).toContain('echo "existing hook"');
-      expect(installed).toContain('./node_modules/.bin/toolip pre-commit --path .');
+      expect(installed).toContain('toolip_bin="./node_modules/.bin/toolip"');
+      expect(installed).toContain('"$toolip_bin" pre-commit --path .');
       expect(installed).not.toContain('npx toolip');
       expect(installed.match(/>>> toolip managed pre-commit >>>/g)).toHaveLength(1);
     } finally {

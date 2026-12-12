@@ -28,6 +28,7 @@ function shouldAnalyze(
 }
 
 export class AstSecurityAnalyzer implements Analyzer {
+  readonly isolation = { module: import.meta.url, exportName: 'AstSecurityAnalyzer' };
   readonly id = 'typescript-ast-security';
   readonly version = '1.0.0';
 

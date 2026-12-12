@@ -194,20 +194,6 @@ function findingLocation(
   };
 }
 
-function evidenceExcerpt(
-  sourceFile: ts.SourceFile,
-  node: ts.Node
-): string {
-  const text = node
-    .getText(sourceFile)
-    .replaceAll(/\s+/g, ' ')
-    .trim();
-
-  return text.length <= 180
-    ? text
-    : `${text.slice(0, 177)}...`;
-}
-
 function createFinding(
   sourceFile: ts.SourceFile,
   node: ts.Node,
@@ -230,7 +216,7 @@ function createFinding(
     location,
     evidence: [
       {
-        summary: evidenceExcerpt(sourceFile, node),
+        summary: `[source expression redacted; ${ts.SyntaxKind[node.kind]}]`,
         fingerprint
       }
     ],
@@ -245,11 +231,13 @@ function createFinding(
 
 function childProcessRuleForCall(
   call: ts.CallExpression,
-  bindings: ChildProcessBindings
+  bindings: ChildProcessBindings,
+  isRootBinding: (node: ts.Identifier) => boolean
 ): AstSecurityRule | undefined {
   const target = call.expression;
 
   if (ts.isIdentifier(target)) {
+    if (!isRootBinding(target)) return undefined;
     if (bindings.execImports.has(target.text)) {
       return astSecurityRules.childProcessExec;
     }
@@ -267,6 +255,7 @@ function childProcessRuleForCall(
 
   if (
     !ts.isIdentifier(target.expression) ||
+    !isRootBinding(target.expression) ||
     !bindings.namespaceImports.has(target.expression.text)
   ) {
     return undefined;
@@ -295,6 +284,25 @@ export function analyzeAstSource(
     scriptKind(filePath)
   );
 
+  // Bind a single captured file without resolving external modules or reading disk.
+  const compilerOptions: ts.CompilerOptions = { noLib: true, noResolve: true, allowJs: true, target: ts.ScriptTarget.Latest };
+  const host = ts.createCompilerHost(compilerOptions);
+  const canonical = (name: string) => name.replaceAll('\\', '/');
+  host.getSourceFile = name => canonical(name) === canonical(filePath) ? sourceFile : undefined;
+  host.fileExists = name => canonical(name) === canonical(filePath);
+  host.readFile = name => host.fileExists(name) ? content : undefined;
+  host.directoryExists = () => true;
+  host.realpath = name => name;
+  const checker = ts.createProgram([filePath], compilerOptions, host).getTypeChecker();
+  const isUnboundGlobal = (node: ts.Identifier) => !checker.getSymbolAtLocation(node)?.declarations?.length;
+  const isRootBinding = (node: ts.Identifier) => {
+    const declarations = checker.getSymbolAtLocation(node)?.declarations ?? [];
+    return declarations.some(declaration => {
+      let top: ts.Node = declaration;
+      while (top.parent && top.parent !== sourceFile) top = top.parent;
+      return top.parent === sourceFile && (ts.isImportDeclaration(top) || ts.isVariableStatement(top));
+    });
+  };
   const bindings = collectBindings(sourceFile);
   const findings: Finding[] = [];
 
@@ -302,7 +310,7 @@ export function analyzeAstSource(
     if (
       ts.isCallExpression(node) &&
       ts.isIdentifier(node.expression) &&
-      node.expression.text === 'eval'
+      node.expression.text === 'eval' && isUnboundGlobal(node.expression)
     ) {
       findings.push(
         createFinding(
@@ -316,7 +324,7 @@ export function analyzeAstSource(
     if (
       ts.isNewExpression(node) &&
       ts.isIdentifier(node.expression) &&
-      node.expression.text === 'Function'
+      node.expression.text === 'Function' && isUnboundGlobal(node.expression)
     ) {
       findings.push(
         createFinding(
@@ -330,7 +338,8 @@ export function analyzeAstSource(
     if (ts.isCallExpression(node)) {
       const childProcessRule = childProcessRuleForCall(
         node,
-        bindings
+        bindings,
+        isRootBinding
       );
 
       if (childProcessRule) {

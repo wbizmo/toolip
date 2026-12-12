@@ -1,4 +1,5 @@
 import type { Command } from 'commander';
+import { ToolipError } from '../errors/toolip-error.js';
 import { AnalyzerRunner } from '../application/analyzer-runner.js';
 import {
   ReachabilityAnalyzer,
@@ -45,6 +46,13 @@ export function registerReachabilityCommand(
       if (!result) {
         throw new Error(
           'The reachability analyzer returned no result.'
+        );
+      }
+
+      if (result.status !== 'ok') {
+        throw new ToolipError(
+          `Analysis incomplete: reachability (${result.status}).`,
+          { code: 'ANALYSIS_INCOMPLETE', exitCode: 1 }
         );
       }
 

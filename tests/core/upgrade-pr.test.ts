@@ -20,6 +20,7 @@ describe('createUpgradePullRequest', () => {
   it('uses an isolated worktree and preserves a dirty original working tree', async () => {
     const fixture = await createRepositoryFixture();
     const ghCalls: string[][] = [];
+    const npmCalls: string[][] = [];
 
     try {
       await writeFile(
@@ -28,7 +29,7 @@ describe('createUpgradePullRequest', () => {
         'utf8'
       );
       const originalBranch = await git(fixture.root, ['branch', '--show-current']);
-      const runtime = createRuntime({ ghCalls });
+      const runtime = createRuntime({ ghCalls, npmCalls });
 
       const result = await createUpgradePullRequest(
         fixture.root,
@@ -39,6 +40,11 @@ describe('createUpgradePullRequest', () => {
       );
 
       expect(result.packageManager).toBe('npm');
+      expect(npmCalls).toEqual([
+        ['install', '--package-lock-only', '--ignore-scripts'],
+        ['ci', '--ignore-scripts'],
+        ['test']
+      ]);
       expect(result.branch).toBe('toolip/upgrade-example-package-2.0.0');
       expect(await git(fixture.root, ['branch', '--show-current'])).toBe(originalBranch);
       expect(await readFile(path.join(fixture.root, 'local-notes.txt'), 'utf8'))
@@ -133,11 +139,13 @@ describe('createUpgradePullRequest', () => {
 function createRuntime(options: {
   failTests?: boolean;
   ghCalls?: string[][];
+  npmCalls?: string[][];
 }): UpgradePrRuntime {
   return {
     makeTempDir: mkdtemp,
     async exec(command, args, cwd) {
       if (command === 'npm') {
+        options.npmCalls?.push(args);
         if (args[0] === 'test' && options.failTests) {
           throw new Error('simulated test failure');
         }

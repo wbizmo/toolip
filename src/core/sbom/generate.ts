@@ -23,7 +23,7 @@ function purl(
   return (
     `pkg:npm/${encodeURIComponent(
       dependency.name
-    )}@${encodeURIComponent(dependency.version)}`
+    ).replace(/%2F/gi, '/')}@${encodeURIComponent(dependency.version)}`
   );
 }
 
