@@ -2,10 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, writeFile, rm, symlink } from 'node:fs/promises';
+import { mkdtemp, writeFile, rm, symlink, readFile, access } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
-import { verifyReleaseArtifacts, expectedAssetNames } from '../scripts/verify-release-artifacts.mjs';
+import { verifyReleaseArtifacts, expectedAssetNames, writeVerifiedReleaseManifest } from '../scripts/verify-release-artifacts.mjs';
 
 const identity = {
   version: '3.2.1',
@@ -94,5 +94,20 @@ test('rejects a FIFO asset without waiting for a writer', { skip: process.platfo
     await rm(file);
     execFileSync('mkfifo', [file]);
     await assert.rejects(verifyReleaseArtifacts(dir, identity, digest), /Unsafe/);
+  });
+});
+
+test('failed manifest creation leaves no rejected manifest and preserves an existing one', async () => {
+  await fixture(async ({ dir, manifest }) => {
+    const unexpected = path.join(dir, 'unexpected.zip');
+    const target = path.join(dir, 'release-manifest.json');
+    await writeFile(unexpected, 'unexpected');
+    await assert.rejects(writeVerifiedReleaseManifest(dir, identity, manifest.assets));
+    await assert.rejects(access(target), { code: 'ENOENT' });
+    await rm(unexpected);
+    await writeVerifiedReleaseManifest(dir, identity, manifest.assets);
+    const existing = await readFile(target);
+    await assert.rejects(writeVerifiedReleaseManifest(dir, identity, manifest.assets), { code: 'EEXIST' });
+    assert.deepEqual(await readFile(target), existing);
   });
 });

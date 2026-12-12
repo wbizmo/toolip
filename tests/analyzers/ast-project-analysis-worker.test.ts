@@ -73,7 +73,10 @@ describe('killable AST project analysis', () => {
       '/// <reference path="./safe.ts" />\nexport const value = 1;',
       'import "third-party"; export const value = 1;',
       'import cp = require("./bridge.cjs"); export const value = cp;',
-      'export type T = import("./safe.js").T;'
+      'export type T = import("./safe.js").T;',
+      'export {}; const target = "./safe.js"; require(target);',
+      'export {}; const target = "./safe.js"; void import(target);',
+      'export {}; require();'
     ]) {
       expect(await partitionIndependentAstInputs([
         safe,
