@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  isVersionOnlyJetBrainsReleaseInput,
   scanText,
   workflowRunCommands
 } from '../../scripts/stage-a-gate.mjs';
@@ -114,5 +115,30 @@ describe('exact reviewed release and regression process boundaries', () => {
     const altered: string[] = [];
     scanText(sourcePath, source + '\n// changed reviewed bytes\n', altered);
     expect(altered).toContain(reason);
+  });
+});
+
+describe('JetBrains release metadata identity', () => {
+  const oldManifest = JSON.stringify({ name: 'toolip', version: '2.2.1' });
+  const newManifest = JSON.stringify({ name: 'toolip', version: '3.2.1' });
+  const before = 'plugins { java }\nversion = "2.2.1"\n';
+  const after = 'plugins { java }\nversion = "3.2.1"\n';
+
+  it('accepts only the exact root-version update without a dependency change', () => {
+    expect(
+      isVersionOnlyJetBrainsReleaseInput(before, after, oldManifest, newManifest)
+    ).toBe(true);
+  });
+
+  it.each([
+    after + 'repositories { mavenLocal() }\n',
+    after + 'version = "3.2.1"\n',
+    after.replace('plugins { java }', 'plugins { id("other") }'),
+    after.replace('3.2.1', '3.2.2'),
+    ''
+  ])('rejects a changed or ambiguous build input', (input) => {
+    expect(
+      isVersionOnlyJetBrainsReleaseInput(before, input, oldManifest, newManifest)
+    ).toBe(false);
   });
 });
