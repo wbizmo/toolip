@@ -96,7 +96,9 @@ try {
         GIT_CONFIG_NOSYSTEM: '1',
         GIT_TERMINAL_PROMPT: '0',
         GIT_NO_REPLACE_OBJECTS: '1',
-        ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+        ...(process.env.SystemRoot
+          ? { SystemRoot: process.env.SystemRoot }
+          : {}),
         ...(process.env.WINDIR ? { WINDIR: process.env.WINDIR } : {})
       },
       timeout: 30_000,
