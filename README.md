@@ -29,6 +29,8 @@ Toolip is a local-first security scanner for source code, dependencies, secrets 
 
 ## Installation
 
+This guide covers Toolip v3.2.1. Until the release is published, install the current stable version with `npm install -g toolip@2.2.1` and use its [release documentation](https://github.com/wbizmo/toolip/tree/v2.2.1). The v3.2.1 commands below apply after publication.
+
 Install Toolip with npm on Node.js 22.24.0+ (22.x) or 24.24.0+ (24.x).
 
 ```sh
@@ -89,7 +91,7 @@ ruleSets:
   - all
 ```
 
-Add a workflow using Toolip Security Policy:
+Add a workflow using Toolip Security Policy after v3.2.1 is published. For pre-release integration, use the reviewed [immutable Action revision](docs/GITHUB-ACTION.md).
 
 ```yaml
 name: Security

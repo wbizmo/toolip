@@ -1,5 +1,15 @@
 # Install Toolip
 
+This guide targets v3.2.1. Until publication, install the current stable release:
+
+```sh
+npm install -g toolip@2.2.1
+```
+
+For project-local installation of the current release, use `npm install --save-dev --save-exact toolip@2.2.1`. See the [v2.2.1 documentation](https://github.com/wbizmo/toolip/tree/v2.2.1).
+
+The version-pinned commands below apply once v3.2.1 is published.
+
 ## npm
 
 Use Node.js 22.24.0+ or 24.24.0+. See [runtime requirements](RUNTIME-AND-DEPENDENCY-SECURITY.md).

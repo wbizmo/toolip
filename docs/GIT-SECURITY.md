@@ -1,6 +1,6 @@
 # Git Security Behavior
 
-Learn how Toolip scans staged content, installs Git hooks and applies ignore rules.
+Toolip v3.2.1 scans staged content, manages Git hooks and applies ignore rules as described below. Users of the current stable v2.2.1 release should consult its [versioned documentation](https://github.com/wbizmo/toolip/tree/v2.2.1).
 
 ## Pre-commit scans what will be committed
 

@@ -13,12 +13,12 @@ Toolip Security Policy evaluates repository policy and exports redacted SARIF. T
 
 ## Publish
 
-1. Merge the reviewed release source and verify the immutable release commit, package and assets using [RELEASING.md](../RELEASING.md).
-2. Open the repository's root `action.yml` on GitHub and select **Draft a release**.
-3. Select **Publish this Action to the GitHub Marketplace**. Accept the Developer Agreement if GitHub prompts the repository owner.
-4. Resolve metadata validation messages, select categories and choose the exact approved release commit/tag.
-5. Add the release notes and approved release assets. Publish using the GitHub account's two-factor authentication.
-6. Open the Marketplace listing and verify its name, icon, version, README and installation example.
+1. Merge the reviewed source and complete the protected `github-release.yml` workflow using [RELEASING.md](../RELEASING.md).
+2. Open the approved v3.2.1 release on GitHub. Use its existing tag and assets; do not create a second release or replace assets.
+3. Open the release's Marketplace publication settings and select **Publish this Action to the GitHub Marketplace** when GitHub offers the option. Accept the Developer Agreement if prompted.
+4. Resolve metadata validation messages and select the categories above.
+5. Complete Marketplace publication using the existing approved release. If GitHub does not offer the option for that release, resolve the listing eligibility before proceeding.
+6. Verify the listing name, icon, version, README and installation example.
 
 [GitHub's publishing guide](https://docs.github.com/en/actions/how-tos/create-and-publish-actions/publish-in-github-marketplace) describes eligibility and the release flow. GitHub Actions use a supported Feather icon, not a custom image; the Toolip logo appears in the README.
 

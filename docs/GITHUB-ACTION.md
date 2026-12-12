@@ -2,7 +2,7 @@
 
 <img src="assets/toolip-logo.png" alt="Toolip" width="96">
 
-Run a policy check in GitHub Actions with `wbizmo/toolip@v3.2.1`. See the [quick start](../README.md#github-actions) for a complete minimal workflow and [Marketplace publishing](MARKETPLACE.md) for release setup.
+Run a policy check in GitHub Actions with `wbizmo/toolip@v3.2.1` after that version is published. The v2.2.1 release does not include this Action. To evaluate the pre-release integration, pin `wbizmo/toolip@b9180402518a012d28e195aca6ff91f63de1a942`, the existing reviewed main revision. See the [quick start](../README.md#github-actions) and [Marketplace publishing](MARKETPLACE.md).
 
 The action runs `toolip policy check`, writes redacted SARIF 2.1.0 and returns the policy exit status. It builds its pinned scanner revision with locked dependencies, disabled lifecycle scripts and verified registry signatures. Target repository scripts are never executed.
 
