@@ -7,18 +7,29 @@ import os from 'node:os';
 import { createRuntimeBundle } from './build-runtime-bundle.mjs';
 
 const runtimeVersion = '24.24.0';
-const platforms = new Set(['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64']);
+const platforms = new Set([
+  'linux-x64',
+  'linux-arm64',
+  'darwin-x64',
+  'darwin-arm64',
+  'win32-x64'
+]);
 const platform = process.platform + '-' + process.arch;
 if (!platforms.has(platform) || process.versions.node !== runtimeVersion)
-  throw new Error('Expected a supported native builder and exact patched Node.js runtime.');
+  throw new Error(
+    'Expected a supported native builder and exact patched Node.js runtime.'
+  );
 const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 if (!/^\d+\.\d+\.\d+$/u.test(pkg.version)) throw new Error('Invalid version');
 const out = path.resolve('release-assets');
 await mkdir(out, { recursive: true });
 const work = await mkdtemp(path.join(os.tmpdir(), 'toolip-release-runtime-'));
-const command = (file, args, options = {}) => execFileSync(file, args, {
-  stdio: 'inherit', timeout: 300000, ...options
-});
+const command = (file, args, options = {}) =>
+  execFileSync(file, args, {
+    stdio: 'inherit',
+    timeout: 300000,
+    ...options
+  });
 async function hash(file) {
   const h = createHash('sha256');
   for await (const chunk of createReadStream(file)) h.update(chunk);
@@ -29,34 +40,106 @@ try {
   const folder = 'node-v' + runtimeVersion + '-' + (win ? 'win-x64' : platform);
   const archive = folder + (win ? '.zip' : '.tar.xz');
   const keys = path.join(work, 'keys');
-  command('git', ['clone', '--quiet', '--no-checkout', 'https://github.com/nodejs/release-keys.git', keys]);
-  command('git', ['-C', keys, 'checkout', '--quiet', '--detach', '55afc97b126f104b8d265b4501f0b945230a33f0']);
+  command('git', [
+    'clone',
+    '--quiet',
+    '--no-checkout',
+    'https://github.com/nodejs/release-keys.git',
+    keys
+  ]);
+  command('git', [
+    '-C',
+    keys,
+    'checkout',
+    '--quiet',
+    '--detach',
+    '55afc97b126f104b8d265b4501f0b945230a33f0'
+  ]);
   const base = 'https://nodejs.org/dist/v' + runtimeVersion + '/';
   for (const name of ['SHASUMS256.txt', 'SHASUMS256.txt.sig', archive]) {
-    command('curl', ['--fail', '--silent', '--show-error', '--proto', '=https', '--max-time', '240', '--output', path.join(work, name), base + name]);
+    command('curl', [
+      '--fail',
+      '--silent',
+      '--show-error',
+      '--proto',
+      '=https',
+      '--max-time',
+      '240',
+      '--output',
+      path.join(work, name),
+      base + name
+    ]);
   }
-  command('gpg', ['--batch', '--no-default-keyring', '--keyring', path.join(keys, 'gpg-only-active-keys', 'pubring.kbx'), '--verify', path.join(work, 'SHASUMS256.txt.sig'), path.join(work, 'SHASUMS256.txt')]);
-  const matches = (await readFile(path.join(work, 'SHASUMS256.txt'), 'utf8')).split(/\r?\n/u).map(line => /^([a-f0-9]{64}) {2}([^ ]+)$/u.exec(line)).filter(match => match?.[2] === archive);
-  if (matches.length !== 1 || await hash(path.join(work, archive)) !== matches[0][1])
+  command('gpg', [
+    '--batch',
+    '--no-default-keyring',
+    '--keyring',
+    path.join(keys, 'gpg-only-active-keys', 'pubring.kbx'),
+    '--verify',
+    path.join(work, 'SHASUMS256.txt.sig'),
+    path.join(work, 'SHASUMS256.txt')
+  ]);
+  const matches = (await readFile(path.join(work, 'SHASUMS256.txt'), 'utf8'))
+    .split(/\r?\n/u)
+    .map((line) => /^([a-f0-9]{64}) {2}([^ ]+)$/u.exec(line))
+    .filter((match) => match?.[2] === archive);
+  if (
+    matches.length !== 1 ||
+    (await hash(path.join(work, archive))) !== matches[0][1]
+  )
     throw new Error('Official runtime archive checksum mismatch');
   command('tar', ['-xf', path.join(work, archive), '-C', work]);
   const runtime = path.join(work, folder, win ? 'node.exe' : 'bin/node');
-  if (!win) await copyFile(path.join(work, folder, 'LICENSE'), path.join(work, folder, 'bin', 'LICENSE'));
+  if (!win)
+    await copyFile(
+      path.join(work, folder, 'LICENSE'),
+      path.join(work, folder, 'bin', 'LICENSE')
+    );
   const bundle = path.join(work, 'bundle');
-  await createRuntimeBundle({ root: process.cwd(), runtime, expectedSha256: await hash(runtime), output: bundle });
+  await createRuntimeBundle({
+    root: process.cwd(),
+    runtime,
+    expectedSha256: await hash(runtime),
+    output: bundle
+  });
   const binary = path.join(bundle, 'runtime', win ? 'node.exe' : 'node');
   const cli = path.join(bundle, 'app', 'dist', 'src', 'index.js');
   command(binary, [cli, 'self-test']);
   command(binary, [cli, '--version']);
-  const destination = path.join(out, 'toolip-' + pkg.version + '-' + platform + (win ? '.zip' : '.tar.gz'));
+  const destination = path.join(
+    out,
+    'toolip-' + pkg.version + '-' + platform + (win ? '.zip' : '.tar.gz')
+  );
   if (win) {
-    command('tar', ['-a', '-cf', destination, '-C', bundle, 'app', 'runtime', 'toolip.cmd', 'manifest.json']);
+    command('tar', [
+      '-a',
+      '-cf',
+      destination,
+      '-C',
+      bundle,
+      'app',
+      'runtime',
+      'toolip.cmd',
+      'manifest.json'
+    ]);
   } else {
     // Use entry names without a leading ./, as required by the verified installer.
-    command('tar', ['-czf', destination, '-C', bundle, 'app', 'runtime', 'toolip', 'manifest.json']);
+    command('tar', [
+      '-czf',
+      destination,
+      '-C',
+      bundle,
+      'app',
+      'runtime',
+      'toolip',
+      'manifest.json'
+    ]);
   }
-  if ((await stat(destination)).size <= 0) throw new Error('Empty release archive');
-  console.log('Verified upstream runtime and built ' + path.basename(destination));
+  if ((await stat(destination)).size <= 0)
+    throw new Error('Empty release archive');
+  console.log(
+    'Verified upstream runtime and built ' + path.basename(destination)
+  );
 } finally {
   await rm(work, { recursive: true, force: true });
 }

@@ -2,11 +2,11 @@
 
 Use the analysis state and exit code to determine coverage and configure CI gates.
 
-| State      | Meaning                                                                                                                            |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `complete` | Every eligible input was examined. A clean result means the executed checks found no issues.                                       |
+| State      | Meaning                                                                                                               |
+| ---------- | --------------------------------------------------------------------------------------------------------------------- |
+| `complete` | Every eligible input was examined. A clean result means the executed checks found no issues.                          |
 | `partial`  | Some eligible inputs were skipped, failed, cancelled or timed out. Findings remain available; coverage is incomplete. |
-| `failed`   | The analyzer failed or timed out, or nothing eligible could be examined.                                                           |
+| `failed`   | The analyzer failed or timed out, or nothing eligible could be examined.                                              |
 
 JSON output (`--json`) includes an `analysis` block with `state`, `complete`, `reason`, `eligible`, `scanned`, `skipped` and `failed`. Human output prints the state to stderr whenever it is not `complete`.
 
