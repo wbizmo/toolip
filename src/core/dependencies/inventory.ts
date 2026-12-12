@@ -110,6 +110,20 @@ const maximumNpmLockEntries = 1_000_000;
 const maximumNpmDependencyDeclarations = 1_000_000;
 const maximumNpmResolutionDepth = 256;
 
+/** Count all non-root records, including malformed and workspace entries. */
+export function assertNpmLockEntryLimit(
+  packages: Record<string, unknown>,
+  maximum = maximumNpmLockEntries
+): void {
+  let count = 0;
+  for (const installPath in packages) {
+    if (installPath === '' || !Object.hasOwn(packages, installPath)) continue;
+    count += 1;
+    if (count > maximum)
+      throw new Error(`npm lockfile exceeds the ${maximum}-entry limit`);
+  }
+}
+
 type PackageLockEntry = {
   name?: string;
   version?: string;
@@ -480,15 +494,7 @@ async function readNpmDependencyGraphUncached(
     string,
     PackageLockEntry
   >;
-  let lockEntryCount = 0;
-  for (const installPath in lockfile.packages) {
-    if (!Object.hasOwn(lockfile.packages, installPath)) continue;
-    lockEntryCount += 1;
-    if (lockEntryCount > maximumNpmLockEntries)
-      throw new Error(
-        `npm lockfile exceeds the ${maximumNpmLockEntries}-entry limit`
-      );
-  }
+  assertNpmLockEntryLimit(lockfile.packages);
   for (const installPath in lockfile.packages) {
     if (!Object.hasOwn(lockfile.packages, installPath)) continue;
     const entry = lockfile.packages[installPath];
