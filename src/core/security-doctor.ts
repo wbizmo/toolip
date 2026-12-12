@@ -6,7 +6,8 @@ import {
 } from './scanner-context.js';
 import {
   TextFileReader,
-  type TextFileBudget
+  type TextFileBudget,
+  type TextFileReadResult
 } from './text-file-reader.js';
 import {
   configSecurityPatterns,
@@ -41,6 +42,7 @@ export type SecurityDoctorResult = {
 export type SecurityDoctorOptions = {
   budget?: TextFileBudget;
   signal?: AbortSignal;
+  contentProvider?: (file: ScannerContext['files'][number]) => Promise<TextFileReadResult>;
 };
 
 const secretScanExtensions = new Set([
@@ -53,7 +55,7 @@ const codeExtensions = new Set([
 ]);
 
 export async function runSecurityDoctor(
-  rootOrContext: string | ScannerContext,
+  rootOrContext: string | Pick<ScannerContext, 'root' | 'files'>,
   options: SecurityDoctorOptions = {}
 ): Promise<SecurityDoctorResult> {
   const context = typeof rootOrContext === 'string'
@@ -66,12 +68,13 @@ export async function runSecurityDoctor(
   let filesScanned = 0;
   let filesSkipped = 0;
   let readFailures = 0;
+  let providerBytes = 0;
 
   for (const file of context.files) {
     if (!shouldScanSecrets(file.relativePath, file.extension)) continue;
 
     filesEligible += 1;
-    const read = await reader.read(file.absolutePath, options.signal);
+    const read = options.contentProvider ? await options.contentProvider(file) : await reader.read(file.absolutePath, options.signal);
 
     if (read.status !== 'ok') {
       filesSkipped += 1;
@@ -87,6 +90,7 @@ export async function runSecurityDoctor(
     }
 
     filesScanned += 1;
+    if (options.contentProvider) providerBytes += read.bytes;
     findings.push(
       ...scanSecretContent(file.relativePath, read.content)
     );
@@ -114,7 +118,7 @@ export async function runSecurityDoctor(
       filesScanned,
       filesSkipped,
       readFailures,
-      bytesScanned: reader.usage.bytesRead,
+      bytesScanned: options.contentProvider ? providerBytes : reader.usage.bytesRead,
       secrets: countCategory(findings, 'secrets'),
       dangerousCode: countCategory(findings, 'dangerous-code'),
       configuration: countCategory(findings, 'configuration'),
@@ -127,7 +131,7 @@ function countCategory(findings: Finding[], category: string): number {
   return findings.filter((finding) => finding.category === category).length;
 }
 
-function shouldScanSecrets(relativePath: string, extension: string): boolean {
+export function shouldScanSecrets(relativePath: string, extension: string): boolean {
   if (relativePath.endsWith('.d.ts')) return false;
   if (relativePath.endsWith('.map')) return false;
   if (relativePath.startsWith('dist/')) return false;

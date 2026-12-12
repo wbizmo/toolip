@@ -45,15 +45,16 @@ const dangerousFilePatterns = [
 ];
 
 export async function runGitAudit(
-  rootOrContext: string | ScannerContext
+  rootOrContext: string | Pick<ScannerContext, 'root' | 'files'>,
+  stagedGitignore?: { content: string | null }
 ): Promise<GitAuditResult> {
   const context = typeof rootOrContext === 'string'
     ? await createScannerContext(rootOrContext)
     : rootOrContext;
   const relativePaths = context.files.map((file) => file.relativePath);
   const gitignorePath = path.join(context.root, '.gitignore');
-  const gitignorePresent = await exists(gitignorePath);
-  const gitignoreContent = gitignorePresent ? await readFile(gitignorePath, 'utf8') : '';
+  const gitignorePresent = stagedGitignore ? stagedGitignore.content !== null : await exists(gitignorePath);
+  const gitignoreContent = stagedGitignore ? stagedGitignore.content ?? '' : gitignorePresent ? await readFile(gitignorePath, 'utf8') : '';
   const findings: Finding[] = [];
 
   for (const file of relativePaths) {

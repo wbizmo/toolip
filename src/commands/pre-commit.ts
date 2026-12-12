@@ -37,6 +37,11 @@ export function registerPreCommitCommand(program: Command): void {
         }
       }
 
+      if (result.incomplete) {
+        console.log(chalk.red('Pre-commit analysis incomplete; unexamined eligible inputs block the commit.'));
+        for (const warning of result.warnings) console.log(chalk.dim(warning));
+      }
+
       if (!result.passed) {
         console.log('');
         console.log(chalk.red('Pre-commit checks failed. Fix critical/high findings before committing.'));
