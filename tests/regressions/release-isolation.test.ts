@@ -67,6 +67,24 @@ describe('release isolation policy (regression for Batch 00)', () => {
     }
   });
 
+  it('does not build or install dependencies in a release write-token job', () => {
+    const workflow = parse(
+      readFileSync('.github/workflows/github-release.yml', 'utf8')
+    );
+    const jobs = Object.values(workflow.jobs) as {
+      permissions?: Record<string, string>;
+      steps?: { run?: string }[];
+    }[];
+    const privileged = jobs.filter((job) =>
+      Object.values(job.permissions ?? {}).includes('write')
+    );
+    expect(privileged.length).toBeGreaterThan(0);
+    for (const job of privileged) {
+      const commands = (job.steps ?? []).map((step) => step.run ?? '').join('\n');
+      expect(commands).not.toMatch(/npm\s+(?:ci|install|run\s+build|run\s+release:check)\b/u);
+    }
+  });
+
   it('accepts the repository workflows', () => {
     const result = spawnSync(process.execPath, [script], { encoding: 'utf8' });
     expect(result.stderr).toBe('');
