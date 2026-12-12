@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { lstat, open, readdir, unlink } from 'node:fs/promises';
+import { lstat, open, readdir, link, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -65,27 +65,89 @@ async function assertStable(handle, actual, file) {
     throw new Error('Release file changed while verifying.');
 }
 
-/** Publish only a verified manifest; preserve any preexisting exclusive target. */
-export async function writeVerifiedReleaseManifest(directory, identity, assets) {
-  const file = path.join(directory, manifestName);
-  const payload =
-    JSON.stringify({ schema: 'toolip.dev/release-assets/v1', ...identity, assets }, null, 2) + '\n';
-  const digest = createHash('sha256').update(payload).digest('hex');
-  const handle = await open(file, 'wx', 0o600);
-  let created;
-  try {
-    created = await handle.stat();
-    await handle.writeFile(payload);
-    await handle.close();
-    await verifyReleaseArtifacts(directory, identity, digest);
-    return digest;
-  } catch (error) {
-    await handle.close().catch(() => {});
-    const entry = await lstat(file).catch(() => undefined);
-    if (created && entry?.isFile() && entry.dev === created.dev && entry.ino === created.ino)
-      await unlink(file);
-    throw error;
+async function verifyManifestAssets(root, identity, manifest, expectManifest) {
+  const { version, source, tree } = identity;
+  const expected = expectedAssetNames(version);
+  if (
+    manifest?.schema !== 'toolip.dev/release-assets/v1' ||
+    manifest.version !== version ||
+    manifest.source !== source ||
+    manifest.tree !== tree ||
+    !Array.isArray(manifest.assets) ||
+    manifest.assets.length !== expected.length
+  )
+    throw new Error('Release manifest identity or asset count mismatch.');
+  const pending = new Set(expected);
+  for (const asset of manifest.assets) {
+    if (
+      !asset ||
+      !pending.delete(asset.name) ||
+      !sha256Pattern.test(asset.sha256) ||
+      !Number.isSafeInteger(asset.bytes) ||
+      asset.bytes <= 0 ||
+      asset.bytes > maxAssetBytes
+    )
+      throw new Error('Invalid release asset record.');
   }
+  const entries = await readdir(root);
+  const names = new Set(expected);
+  const entriesToVerify = expectManifest ? entries : entries.filter((entry) => entry !== manifestName);
+  if (expectManifest) names.add(manifestName);
+  if (
+    entriesToVerify.length !== names.size ||
+    entriesToVerify.some((entry) => !names.has(entry))
+  )
+    throw new Error('Missing or unexpected release files.');
+  for (const asset of manifest.assets) {
+    const assetPath = path.join(root, asset.name);
+    const { handle: assetHandle, actual: stat } = await openRegular(
+      assetPath,
+      maxAssetBytes
+    );
+    try {
+      if (stat.size !== asset.bytes)
+        throw new Error('Release asset size mismatch.');
+      const hash = createHash('sha256');
+      let count = 0;
+      for await (const chunk of assetHandle.createReadStream({
+        autoClose: false,
+        start: 0,
+        end: asset.bytes - 1
+      })) {
+        count += chunk.length;
+        hash.update(chunk);
+      }
+      if (count !== asset.bytes || hash.digest('hex') !== asset.sha256)
+        throw new Error('Release asset digest mismatch.');
+      await assertStable(assetHandle, stat, assetPath);
+    } finally {
+      await assetHandle.close();
+    }
+  }
+}
+
+/** Verify the asset set before creating the manifest, then publish exclusively. */
+export async function writeVerifiedReleaseManifest(directory, identity, assets) {
+  const root = path.resolve(directory);
+  if (!(await lstat(root)).isDirectory())
+    throw new Error('Unsafe release directory.');
+  const manifest = { schema: 'toolip.dev/release-assets/v1', ...identity, assets };
+  if (!gitPattern.test(identity.source) || !gitPattern.test(identity.tree))
+    throw new Error('Authenticated release identity required.');
+  await verifyManifestAssets(root, identity, manifest, false);
+  const payload = JSON.stringify(manifest, null, 2) + '\n';
+  const digest = createHash('sha256').update(payload).digest('hex');
+  // Keep staging outside the verified asset set and on the same filesystem.
+  // The hard link is exclusive: an existing manifest is never overwritten.
+  const staging = await mkdtemp(path.join(path.dirname(root), '.toolip-manifest-'));
+  try {
+    const temp = path.join(staging, manifestName);
+    await writeFile(temp, payload, { flag: 'wx', mode: 0o600 });
+    await link(temp, path.join(root, manifestName));
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+  return digest;
 }
 
 export async function verifyReleaseArtifacts(
@@ -94,7 +156,7 @@ export async function verifyReleaseArtifacts(
   expectedManifestSha256
 ) {
   const { version, source, tree } = identity;
-  const expected = expectedAssetNames(version);
+  expectedAssetNames(version);
   if (
     !gitPattern.test(source) ||
     !gitPattern.test(tree) ||
@@ -125,60 +187,7 @@ export async function verifyReleaseArtifacts(
   } finally {
     await handle.close();
   }
-  if (
-    manifest?.schema !== 'toolip.dev/release-assets/v1' ||
-    manifest.version !== version ||
-    manifest.source !== source ||
-    manifest.tree !== tree ||
-    !Array.isArray(manifest.assets) ||
-    manifest.assets.length !== expected.length
-  )
-    throw new Error('Release manifest identity or asset count mismatch.');
-  const pending = new Set(expected);
-  for (const asset of manifest.assets) {
-    if (
-      !asset ||
-      !pending.delete(asset.name) ||
-      !sha256Pattern.test(asset.sha256) ||
-      !Number.isSafeInteger(asset.bytes) ||
-      asset.bytes <= 0 ||
-      asset.bytes > maxAssetBytes
-    )
-      throw new Error('Invalid release asset record.');
-  }
-  const entries = await readdir(root);
-  const names = new Set([...expected, manifestName]);
-  if (
-    entries.length !== names.size ||
-    entries.some((entry) => !names.has(entry))
-  )
-    throw new Error('Missing or unexpected release files.');
-  for (const asset of manifest.assets) {
-    const assetPath = path.join(root, asset.name);
-    const { handle: assetHandle, actual: stat } = await openRegular(
-      assetPath,
-      maxAssetBytes
-    );
-    try {
-      if (stat.size !== asset.bytes)
-        throw new Error('Release asset size mismatch.');
-      const hash = createHash('sha256');
-      let count = 0;
-      for await (const chunk of assetHandle.createReadStream({
-        autoClose: false,
-        start: 0,
-        end: asset.bytes - 1
-      })) {
-        count += chunk.length;
-        hash.update(chunk);
-      }
-      if (count !== asset.bytes || hash.digest('hex') !== asset.sha256)
-        throw new Error('Release asset digest mismatch.');
-      await assertStable(assetHandle, stat, assetPath);
-    } finally {
-      await assetHandle.close();
-    }
-  }
+  await verifyManifestAssets(root, identity, manifest, true);
   return manifest;
 }
 
