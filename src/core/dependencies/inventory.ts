@@ -508,7 +508,7 @@ async function readNpmDependencyGraphUncached(
     string,
     PackageLockEntry
   >;
-  assertNpmLockEntryLimit(lockfile.packages);
+  assertNpmLockEntryLimit(parsed.packages);
   for (const installPath in lockfile.packages) {
     if (!Object.hasOwn(lockfile.packages, installPath)) continue;
     const entry = lockfile.packages[installPath];
