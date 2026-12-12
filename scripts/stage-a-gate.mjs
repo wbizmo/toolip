@@ -679,6 +679,10 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
   // No filename-only exception: changed source bytes or a different call list
   // fail closed. All other static, workflow and dependency checks remain active.
   const releaseProcessProfiles = {
+    'scripts/build-runtime-bundle.mjs': {
+      blob: '9550de43cbd988fbd12bc2846e45999cb2bc1d82',
+      methods: ['execFileSync', 'execFileSync', 'execFileSync']
+    },
     'scripts/build-release-platform.mjs': {
       blob: '2beeb81ab14c99bc350cf5866b8060a7503d2740',
       methods: ['execFileSync', 'execFileSync']
@@ -1528,7 +1532,7 @@ function hasVerifiedManualReleaseWorkflowProfile(sourcePath, source) {
   const reviewed = {
     '.github/workflows/github-release.yml':
       '6ad0d8976be3d6ccad441c1b691633dd80dbe9fd',
-    '.github/workflows/publish.yml': '9da3be9486e16a325299dc623b186d92d45dd067'
+    '.github/workflows/publish.yml': '9e53c12f7e25ca2d2bbae2987ef33fb377a8785e'
   };
   return (
     Object.hasOwn(reviewed, sourcePath) &&

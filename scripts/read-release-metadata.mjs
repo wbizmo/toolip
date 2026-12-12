@@ -25,7 +25,11 @@ export async function readAttestationScannerDigest(file) {
     const { scannerArtifactSha256 } = JSON.parse(
       bytes.subarray(0, bytesRead).toString('utf8')
     );
-    if (!/^[a-f0-9]{64}$/u.test(scannerArtifactSha256 ?? ''))
+    if (
+      typeof scannerArtifactSha256 !== 'string' ||
+      scannerArtifactSha256.length !== 64 ||
+      !/^[a-f0-9]{64}$/u.test(scannerArtifactSha256)
+    )
       throw new Error('Invalid scanner artifact digest');
     return scannerArtifactSha256;
   } finally {
