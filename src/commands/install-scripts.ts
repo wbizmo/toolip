@@ -1,4 +1,5 @@
 import type { Command } from 'commander';
+import { ToolipError } from '../errors/toolip-error.js';
 import { AnalyzerRunner } from '../application/analyzer-runner.js';
 import { InstallScriptAnalyzer } from '../analyzers/install-scripts/install-script-analyzer.js';
 
@@ -42,6 +43,13 @@ export function registerInstallScriptsCommand(
       if (!result) {
         throw new Error(
           'Install-script analyzer returned no result.'
+        );
+      }
+
+      if (result.status !== 'ok') {
+        throw new ToolipError(
+          `Analysis incomplete: install-scripts (${result.status}).`,
+          { code: 'ANALYSIS_INCOMPLETE', exitCode: 1 }
         );
       }
 
