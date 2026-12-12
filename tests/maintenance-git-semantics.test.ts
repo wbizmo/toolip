@@ -3,9 +3,10 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promi
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { installPreCommitHook } from '../src/core/hooks.js';
+import { installPreCommitHook, installPreCommitHookDetailed, uninstallPreCommitHook, placeManagedBlock } from '../src/core/hooks.js';
 import { runGitAudit } from '../src/core/git-audit.js';
 import { runPreCommit } from '../src/core/pre-commit.js';
+import { AnalyzerRunner } from '../src/application/analyzer-runner.js';
 
 async function fixture(fn: (root:string, git:(...args:string[])=>string)=>Promise<void>) {
   const root=await mkdtemp(path.join(os.tmpdir(),'toolip-maintenance-git-'));
@@ -50,5 +51,69 @@ describe('maintenance Git semantics (#41/#42)',()=>{
       await writeFile(file,'.env\n.env.*\n*.pem\n*.key\n');
       expect((await runPreCommit(root)).passed).toBe(false);
     });
+  });
+});
+
+describe('maintenance fail-closed branches',()=>{
+  it.each([
+    ['concurrency',0],['concurrency',1000],['concurrency',1.5],
+    ['timeoutMs',0],['timeoutMs',600001],['timeoutMs',1.5],
+    ['graceMs',-1],['graceMs',10001],['graceMs',1.5],
+    ['workerMaxOldGenerationMb',15],['workerMaxOldGenerationMb',1025],['workerMaxOldGenerationMb',16.5]
+  ])('rejects invalid analyzer budget %s=%s',(key,value)=>{
+    expect(()=>new AnalyzerRunner({[key]:value})).toThrow(RangeError);
+  });
+  it('rejects a missing Git repository',async()=>{
+    const root=await mkdtemp(path.join(os.tmpdir(),'toolip-no-git-'));
+    try { await expect(installPreCommitHook(root)).rejects.toMatchObject({code:'HOOK_GIT_REQUIRED'}); }
+    finally { await rm(root,{recursive:true,force:true}); }
+  });
+  it('installs a fresh default hook and uninstalls only the managed block',async()=>{
+    await fixture(async(root)=>{
+      const result=await installPreCommitHookDetailed(root);
+      expect(result.source).toBe('git-path');
+      expect(await readFile(result.hookPath,'utf8')).toContain('#!/bin/sh');
+      expect((await uninstallPreCommitHook(root)).removed).toBe(true);
+      expect((await uninstallPreCommitHook(root)).removed).toBe(false);
+      await rm(result.hookPath);
+      expect((await uninstallPreCommitHook(root)).removed).toBe(false);
+    });
+  });
+  it('refuses to overwrite an existing non-shell hook',async()=>{
+    await fixture(async(root)=>{
+      const file=path.join(root,'.git','hooks','pre-commit');
+      const original='#!/usr/bin/env python3\nprint("keep")\n';
+      await mkdir(path.dirname(file),{recursive:true});
+      await writeFile(file,original);
+      await expect(installPreCommitHook(root)).rejects.toMatchObject({code:'HOOK_UNSUPPORTED_INTERPRETER'});
+      expect(await readFile(file,'utf8')).toBe(original);
+    });
+  });
+  it('refuses a missing Husky dispatcher',async()=>{
+    await fixture(async(root,git)=>{
+      git('config','core.hooksPath','.husky/_');
+      await expect(installPreCommitHook(root)).rejects.toMatchObject({code:'HOOK_HUSKY_DISPATCHER_MISSING'});
+    });
+  });
+  it('warns about managed hooks and preserves custom content during uninstall',async()=>{
+    await fixture(async(root)=>{
+      const file=path.join(root,'.git','hooks','pre-commit');
+      const original='#!/bin/sh\n# lefthook integration\necho keep\n';
+      await mkdir(path.dirname(file),{recursive:true});
+      await writeFile(file,original);
+      expect((await installPreCommitHookDetailed(root)).warnings.join(' ')).toContain('lefthook');
+      expect((await uninstallPreCommitHook(root)).removed).toBe(true);
+      expect(await readFile(file,'utf8')).toBe(original);
+    });
+  });
+  it('rejects corrupt and spoofed managed hook markers',()=>{
+    const start='# >>> toolip managed pre-commit >>>';
+    const end='# <<< toolip managed pre-commit <<<';
+    for(const broken of [start,end,start+'\n'+start+'\n'+end+'\n'+end,end+'\n'+start,'echo '+start+'\n'+end,start+'\n'+end+' trailing']){
+      expect(()=>placeManagedBlock(broken)).toThrow();
+    }
+    expect(placeManagedBlock('#!/bin/sh')).toContain('#!/bin/sh\n'+start);
+    expect(placeManagedBlock(start+'\r\n'+end+'\r\necho keep')).toContain('echo keep');
+    expect(placeManagedBlock(start+'\n'+end)).toContain(start);
   });
 });
