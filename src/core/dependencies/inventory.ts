@@ -107,8 +107,18 @@ const capturedDependencyGraphs = new WeakMap<
   { root: string; promise: Promise<NpmDependencyGraph> }
 >();
 const maximumNpmLockEntries = 1_000_000;
+const maximumNpmLockBytes = 128 * 1024 * 1024;
 const maximumNpmDependencyDeclarations = 1_000_000;
 const maximumNpmResolutionDepth = 256;
+
+/** The captured-source path must enforce the same npm byte budget as disk. */
+export function assertNpmLockByteLimit(
+  text: string,
+  maximum = maximumNpmLockBytes
+): void {
+  if (Buffer.byteLength(text, 'utf8') > maximum)
+    throw new Error('npm lockfile exceeds the bounded byte limit');
+}
 
 /** Count all non-root records, including malformed and workspace entries. */
 export function assertNpmLockEntryLimit(
@@ -475,7 +485,11 @@ async function readNpmDependencyGraphUncached(
 
   const raw = fileSource
     ? readCapturedDependencyText(fileSource, 'package-lock.json')
-    : await readBoundedDependencyText(path.join(root, 'package-lock.json'));
+    : await readBoundedDependencyText(
+        path.join(root, 'package-lock.json'),
+        maximumNpmLockBytes
+      );
+  assertNpmLockByteLimit(raw);
   const parsed: unknown = JSON.parse(raw);
 
   if (
