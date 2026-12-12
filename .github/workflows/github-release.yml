@@ -48,7 +48,8 @@ jobs:
           EXPECTED_PLATFORM: ${{ matrix.platform }}
         with:
           script: |
-            const { version } = require('./package.json');
+            const fs = require('node:fs');
+            const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
             if (version !== context.payload.inputs.version || process.platform + '-' + process.arch !== process.env.EXPECTED_PLATFORM) throw new Error('Release source or platform mismatch');
       - run: node scripts/verify-node.mjs
       - run: npm ci --ignore-scripts
@@ -82,7 +83,7 @@ jobs:
         with:
           script: |
             const fs = require('node:fs');
-            const { version } = require('./package.json');
+            const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
             if (version !== context.payload.inputs.version || !/^\d+\.\d+\.\d+$/.test(version) || !fs.readFileSync('CHANGELOG.md', 'utf8').includes('## ' + version + ' -') || !fs.readFileSync('RELEASE_NOTES_v' + version + '.md', 'utf8').startsWith('# ')) throw new Error('Release metadata mismatch');
       - run: node scripts/verify-node.mjs
       - run: npm ci --ignore-scripts
