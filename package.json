@@ -15,7 +15,7 @@
     "COMMERCIAL-LICENSING.md"
   ],
   "engines": {
-    "node": "^22.23.4 || >=24.22.1 <25"
+    "node": "^22.24.0 || >=24.24.0 <25"
   },
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",

@@ -17,7 +17,7 @@ describe('assessNodeRuntime (issue #92)', () => {
     }
   );
 
-  it.each(['22.23.4', '22.24.0', '24.22.1', '24.22.2', 'v24.30.0'])(
+  it.each(['22.24.0', '22.24.1', '24.24.0', '24.24.1', 'v24.30.0'])(
     'accepts patched %s',
     (version) => {
       expect(assessNodeRuntime(version).status).toBe('ok');
@@ -54,7 +54,7 @@ describe('assessNodeRuntime (issue #92)', () => {
     ).toEqual(policy.floors);
     expect(
       read<{ engines: { node: string } }>('package.json').engines.node
-    ).toBe('^22.23.4 || >=24.22.1 <25');
+    ).toBe('^22.24.0 || >=24.24.0 <25');
   });
 });
 
@@ -90,7 +90,7 @@ describe('decideRuntimeAccess', () => {
 
   it('is silent on a patched runtime', () => {
     expect(
-      decideRuntimeAccess(assessNodeRuntime('24.22.2'), {
+      decideRuntimeAccess(assessNodeRuntime('24.24.0'), {
         informational: false,
         override: false
       })

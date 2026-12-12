@@ -6,10 +6,10 @@ The Node.js executable is part of Toolip's security boundary. A green `npm audit
 
 | Line       | Minimum (patch floor) | Recommended |
 | ---------- | --------------------- | ----------- |
-| Node.js 22 | **22.23.4**           | 22.23.4+    |
-| Node.js 24 | **24.22.1**           | 24.22.2+    |
+| Node.js 22 | **22.24.0**           | 22.24.0+    |
+| Node.js 24 | **24.24.0**           | 24.24.0+    |
 
-Floors come from the [October 2026 Node.js security releases](https://nodejs.org/en/blog/vulnerability/october-2026-security-releases) and the [24.22.2 follow-up](https://nodejs.org/en/blog/release/v24.22.2), verified on 2026-11-04. Node 23, 25 and 26 are not supported. The reviewed source of truth is [`security/runtime-floors.json`](../security/runtime-floors.json); `package.json#engines.node` (`^22.23.4 || >=24.22.1 <25`), `src/core/runtime-check.ts`, `scripts/verify-node.mjs` and tests must agree. Re-check upstream advisories before every release and whenever Node.js publishes a security release.
+The minimum versions include the [December 9, 2026 Node.js security updates](https://nodejs.org/en/blog/vulnerability/december-2026-security-releases), which address HTTP/2 memory safety, permission-model bypasses and dependency vulnerabilities. Verified December 12, 2026. Node 23, 25 and 26 are not supported. See [runtime policy](../security/runtime-floors.json) for the machine-readable requirements.
 
 ## Behavior on an unpatched or unsupported runtime
 
@@ -19,7 +19,7 @@ Floors come from the [October 2026 Node.js security releases](https://nodejs.org
 
 ## CI and release
 
-`scripts/verify-node.mjs` is dependency-free (it runs before `npm ci`) and fails the Node 22/24 × Linux/macOS/Windows matrix, the static job and release checks when the resolved `process.versions.node` is below the floor, when `engines.node` admits an unpatched version (e.g. 22.23.3, 24.22.0) or any unsupported major. Tests cover the negative and positive fixtures (`22.23.3`, `24.22.0`, `22.23.4`, `24.22.1`, `24.22.2`, Node 23/25/26). CI uses `check-latest` so matrix cells run the newest patch release.
+`scripts/verify-node.mjs` is dependency-free (it runs before `npm ci`) and fails the Node 22/24 × Linux/macOS/Windows matrix, the static job and release checks when the resolved `process.versions.node` is below the floor, when `engines.node` admits an unpatched version (e.g. 22.23.3, 24.22.0) or any unsupported major. Tests reject previous patch floors and accept 22.24.0 and 24.24.0 or newer releases within those supported majors. CI uses `check-latest` so matrix cells run the newest patch release.
 
 Containers, deployment images and standalone runtimes must be rebuilt with a patched Node.js image; Toolip cannot verify those from the package.
 
@@ -56,4 +56,4 @@ Decision recorded on 2026-11-04: **no v2.2.x release is published as part of the
 2. warn (rather than fail) on unpatched runtimes first, because hard-failing is a behavior change;
 3. use a new version, its own `RELEASE_NOTES_v2.2.x.md` and `CHANGELOG.md` entry, and the same manual, protected release workflows.
 
-Until then, users on v2.2.1 should upgrade Node.js to 22.23.4+ / 24.22.1+ (24.22.2+ recommended) and run `npm audit` for their own trees.
+Until then, users on v2.2.1 should upgrade Node.js to 22.24.0+ / 24.24.0+ and run `npm audit` for their own trees.
