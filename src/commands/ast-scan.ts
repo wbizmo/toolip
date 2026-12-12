@@ -1,4 +1,5 @@
 import type { Command } from 'commander';
+import { ToolipError } from '../errors/toolip-error.js';
 import { AnalyzerRunner } from '../application/analyzer-runner.js';
 import { AstSecurityAnalyzer } from '../analyzers/ast/ast-security-analyzer.js';
 import type { Finding } from '../contracts/finding.js';
@@ -92,6 +93,13 @@ export function registerAstScanCommand(
       if (!result) {
         throw new Error(
           'The AST security analyzer returned no result.'
+        );
+      }
+
+      if (result.status !== 'ok') {
+        throw new ToolipError(
+          `Analysis incomplete: ast-scan (${result.status}).`,
+          { code: 'ANALYSIS_INCOMPLETE', exitCode: 1 }
         );
       }
 
