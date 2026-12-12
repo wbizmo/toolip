@@ -4326,7 +4326,10 @@ export function inspectDependencyChanges(repo, baseSha, headSha, mergeSha) {
   const unsupportedAdditionalEcosystemInputPath =
     /(?:^|\/)(?:Package\.resolved|Package\.swift|Podfile(?:\.lock)?|Cartfile(?:\.resolved)?|pubspec\.(?:yaml|lock)|mix\.(?:exs|lock)|packages\.(?:lock\.json|config)|project\.assets\.json|NuGet\.Config|Directory\.(?:Packages|Build)\.(?:props|targets)|global\.json|[^/]+\.(?:csproj|fsproj|vbproj|sln|slnx))$/iu;
   const unsupportedEcosystemInputs = changedInputPaths.some((name) => {
-    if (isDependencyFixturePath(name) || !unsupportedEcosystemInputPath.test(name))
+    if (
+      isDependencyFixturePath(name) ||
+      !unsupportedEcosystemInputPath.test(name)
+    )
       return false;
     if (name !== 'integrations/jetbrains/build.gradle.kts') return true;
     try {
