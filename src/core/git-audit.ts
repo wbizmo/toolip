@@ -1,6 +1,6 @@
 import ignore from 'ignore';
 import { runGit } from './git/safe-git.js';
-import { access, readFile } from 'node:fs/promises';
+import { access } from 'node:fs/promises';
 import path from 'node:path';
 import type { Finding } from '../contracts/finding.js';
 import {
@@ -58,7 +58,7 @@ export async function runGitAudit(
   const relativePaths = context.files.map((file) => file.relativePath);
   const gitignorePath = path.join(context.root, '.gitignore');
   const gitignorePresent = stagedGitignore ? stagedGitignore.content !== null : await exists(gitignorePath);
-  const gitignoreContent = stagedGitignore ? stagedGitignore.content ?? '' : gitignorePresent ? await readFile(gitignorePath, 'utf8') : '';
+  const gitignoreContent = stagedGitignore?.content ?? '';
   const findings: Finding[] = [];
 
   for (const file of relativePaths) {
@@ -100,7 +100,7 @@ export async function runGitAudit(
       envIgnored = envProbes.every(probe => observation.ignored.has(probe));
       pemIgnored = pemProbes.every(probe => observation.ignored.has(probe));
       for (const file of observation.tracked) {
-        if (/(^|\\/)\\.env\\.(example|sample|template|dist|defaults)$/i.test(file)) continue;
+        if (/^\.env\.(example|sample|template|dist|defaults)$/i.test(file.split('/').at(-1) ?? '')) continue;
         for (const pattern of dangerousFilePatterns) {
           if (!pattern.regex.test(file)) continue;
           trackedSensitiveFiles++;
