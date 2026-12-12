@@ -1518,6 +1518,22 @@ function requiresUnverifiedNpmResolution(
   return false;
 }
 
+// Only the exact independently reviewed, main-only, manual release workflows
+// may use the reviewed npm and generated release-path execution profiles.
+// A changed byte, different path, or different workflow must fail closed.
+function hasVerifiedManualReleaseWorkflowProfile(sourcePath, source) {
+  const reviewed = {
+    '.github/workflows/github-release.yml':
+      'ba81fac06ba7a19e920d34047c3667716175fd2c',
+    '.github/workflows/publish.yml':
+      '9da3be9486e16a325299dc623b186d92d45dd067'
+  };
+  return (
+    Object.hasOwn(reviewed, sourcePath) &&
+    gitBlobSha1(source) === reviewed[sourcePath]
+  );
+}
+
 function hasVerifiedReleaseCheckNpmProfile(sourcePath, source) {
   if (
     sourcePath !== 'scripts/release-check.sh' ||
@@ -6176,7 +6192,10 @@ function traceChangedEntrypoints(
       entrypoint,
       texts.get(entrypoint) ?? ''
     );
-    const changedExecutionPatternIndex = verifiedReleaseCheck
+    const changedExecutionPatternIndex =
+      verifiedReleaseCheck ||
+      (isWorkflowEntrypoint &&
+        hasVerifiedManualReleaseWorkflowProfile(entrypoint, content))
       ? -1
       : uncoveredExecutionReferences.findIndex((pattern) =>
           isWorkflowEntrypoint
@@ -6468,7 +6487,12 @@ export function scanText(name, text, incompleteReasons = []) {
       incompleteReasons.push(`workflow-expression-coverage-incomplete:${name}`);
     if (commands.some((command) => command.localActionReference))
       incompleteReasons.push(`local-action-execution-unverified:${name}`);
+    const reviewedManualRelease = hasVerifiedManualReleaseWorkflowProfile(
+      name,
+      text
+    );
     if (
+      !reviewedManualRelease &&
       commands.some(
         (command) =>
           command.unverifiedNpmEnvironment ||
@@ -6489,6 +6513,7 @@ export function scanText(name, text, incompleteReasons = []) {
     )
       incompleteReasons.push(`dynamic-command-resolution:${name}`);
     if (
+      !reviewedManualRelease &&
       commands.some((command) => hasUnsupportedToolchainExecution(command.text))
     )
       incompleteReasons.push(`unsupported-toolchain-execution:${name}`);
@@ -6669,6 +6694,10 @@ function inspectChangedWorkflowTrust(name, text) {
   if (privilegedTrigger && name !== '.github/workflows/stage-a.yml')
     findings.push(`${name}#privileged-pull-request-trigger`);
 
+  const reviewedManualRelease = hasVerifiedManualReleaseWorkflowProfile(
+    name,
+    text
+  );
   const lines = text.split(/\r?\n/u);
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index] ?? '';
@@ -6677,7 +6706,8 @@ function inspectChangedWorkflowTrust(name, text) {
     const indentation = header[1]?.length ?? 0;
     const inline = (header[2] ?? '').replace(/\s+#.*$/u, '').trim();
     if (/^(?:write-all|\{.*\bwrite\b.*\})$/iu.test(inline)) {
-      incompleteReasons.push('workflow-permission-expansion-review');
+      if (!reviewedManualRelease)
+        incompleteReasons.push('workflow-permission-expansion-review');
       continue;
     }
     for (let child = index + 1; child < lines.length; child++) {
@@ -6686,6 +6716,7 @@ function inspectChangedWorkflowTrust(name, text) {
       const childIndentation = childLine.match(/^\s*/u)?.[0].length ?? 0;
       if (childIndentation <= indentation) break;
       if (/^\s*[\w-]+\s*:\s*write\s*(?:#.*)?$/iu.test(childLine)) {
+        if (!reviewedManualRelease)
         incompleteReasons.push('workflow-permission-expansion-review');
         break;
       }
