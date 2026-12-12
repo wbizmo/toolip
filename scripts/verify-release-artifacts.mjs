@@ -11,9 +11,7 @@ const maxManifestBytes = 64 * 1024;
 const maxAssetBytes = 2 * 1024 * 1024 * 1024;
 
 export function expectedAssetNames(version) {
-  if (
-    !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/u.test(version)
-  )
+  if (!/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/u.test(version))
     throw new Error('Invalid release version.');
   return [
     `toolip-${version}.tgz`,
@@ -81,7 +79,9 @@ export async function verifyReleaseArtifacts(
     !gitPattern.test(tree) ||
     !sha256Pattern.test(expectedManifestSha256)
   )
-    throw new Error('Authenticated release identity and manifest digest required.');
+    throw new Error(
+      'Authenticated release identity and manifest digest required.'
+    );
   const root = path.resolve(directory);
   if (!(await lstat(root)).isDirectory())
     throw new Error('Unsafe release directory.');
@@ -93,7 +93,8 @@ export async function verifyReleaseArtifacts(
     const { bytesRead } = await handle.read(bytes, 0, bytes.length, 0);
     if (
       bytesRead !== actual.size ||
-      createHash('sha256').update(bytes).digest('hex') !== expectedManifestSha256
+      createHash('sha256').update(bytes).digest('hex') !==
+        expectedManifestSha256
     )
       throw new Error('Release manifest digest mismatch.');
     await assertStable(handle, actual, file);
@@ -165,7 +166,8 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
-  const [directory, version, source, tree, digest, ...extra] = process.argv.slice(2);
+  const [directory, version, source, tree, digest, ...extra] =
+    process.argv.slice(2);
   if (!directory || !version || !source || !tree || !digest || extra.length)
     throw new Error(
       'Usage: verify-release-artifacts.mjs DIR VERSION SOURCE TREE MANIFEST_SHA256'
