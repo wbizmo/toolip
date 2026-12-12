@@ -51,11 +51,13 @@ describe('release isolation policy (regression for Batch 00)', () => {
         readFileSync(path.join('.github/workflows', file), 'utf8')
       );
       expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
-      for (const job of Object.values(workflow.jobs) as any[]) {
+      for (const job of Object.values(workflow.jobs) as {
+        steps?: { uses?: string; run?: string; with?: Record<string, unknown> }[];
+      }[]) {
         for (const step of job.steps ?? []) {
           if (String(step.uses ?? '').startsWith('actions/setup-node@')) {
-            expect(step.with['node-version']).toBe('24.24.0');
-            expect(step.with['check-latest']).toBe(false);
+            expect(step.with?.['node-version']).toBe('24.24.0');
+            expect(step.with?.['check-latest']).toBe(false);
           }
           expect(String(step.run ?? '')).not.toMatch(
             /npm\\s+install\\s+--global/u

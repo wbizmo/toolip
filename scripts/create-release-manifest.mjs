@@ -10,11 +10,18 @@ import {
 
 const dir = path.resolve('release-assets');
 const { version } = JSON.parse(await readFile('package.json', 'utf8'));
-const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();
 const identity = {
   version,
-  source: git('rev-parse', 'HEAD'),
-  tree: git('rev-parse', 'HEAD^{tree}')
+  source: execFileSync('git', ['rev-parse', 'HEAD'], {
+    encoding: 'utf8',
+    timeout: 30_000,
+    shell: false
+  }).trim(),
+  tree: execFileSync('git', ['rev-parse', 'HEAD^{tree}'], {
+    encoding: 'utf8',
+    timeout: 30_000,
+    shell: false
+  }).trim()
 };
 const assets = [];
 for (const name of expectedAssetNames(version)) {

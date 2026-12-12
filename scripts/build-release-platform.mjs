@@ -24,12 +24,16 @@ if (!/^\d+\.\d+\.\d+$/u.test(pkg.version)) throw new Error('Invalid version');
 const out = path.resolve('release-assets');
 await mkdir(out, { recursive: true });
 const work = await mkdtemp(path.join(os.tmpdir(), 'toolip-release-runtime-'));
-const command = (file, args, options = {}) =>
+const command = (file, args) => {
+  if (!['git', 'curl', 'gpg', 'tar'].includes(file))
+    throw new Error('Unexpected release builder executable');
   execFileSync(file, args, {
     stdio: 'inherit',
     timeout: 300000,
-    ...options
+    shell: false,
+    windowsHide: true
   });
+};
 async function hash(file) {
   const h = createHash('sha256');
   for await (const chunk of createReadStream(file)) h.update(chunk);
@@ -104,8 +108,14 @@ try {
   });
   const binary = path.join(bundle, 'runtime', win ? 'node.exe' : 'node');
   const cli = path.join(bundle, 'app', 'dist', 'src', 'index.js');
-  command(binary, [cli, 'self-test']);
-  command(binary, [cli, '--version']);
+  for (const arg of ['self-test', '--version']) {
+    execFileSync(binary, [cli, arg], {
+      stdio: 'inherit',
+      timeout: 30_000,
+      shell: false,
+      windowsHide: true
+    });
+  }
   const destination = path.join(
     out,
     'toolip-' + pkg.version + '-' + platform + (win ? '.zip' : '.tar.gz')
