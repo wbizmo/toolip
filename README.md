@@ -29,7 +29,7 @@ Toolip is a local-first security scanner for source code, dependencies, secrets 
 
 ## Installation
 
-Install Toolip v3.2.1 with npm and Node.js 22.24.0+ or 24.24.0+.
+Install Toolip with npm on Node.js 22.24.0+ (22.x) or 24.24.0+ (24.x).
 
 ```sh
 npm install -g toolip@3.2.1
@@ -37,7 +37,7 @@ toolip --version
 toolip self-test
 ```
 
-Or run a version-pinned invocation:
+Or run Toolip without a global installation:
 
 ```sh
 npx toolip@3.2.1 scan --offline --fail-on-incomplete
@@ -74,7 +74,7 @@ Toolip checks staged content and preserves your existing hooks. See [Git hook in
 toolip pr-scan origin/main HEAD --path . --json --sarif toolip-pr.sarif
 ```
 
-Compare exact Git revisions and export introduced findings for review. See [pull request analysis](docs/PR-SECURITY-DIFF.md).
+Review security findings introduced between two Git revisions. See [pull request analysis](docs/PR-SECURITY-DIFF.md).
 
 ### GitHub Actions
 
@@ -144,7 +144,7 @@ Measured on deterministic synthetic workloads. Timings are elapsed wall time.
 | 5M files, bounded stress                    |          529.31s | 10,000 security samples; 100/100 planted findings |
 | 10M files, bounded stress                   |          792.57s | 20,000 security samples; 200/200 planted findings |
 
-Bounded stress uses sequential 100k-file shards, verifies every file's inventory and size, and reads and analyzes a deterministic 0.2% sample. At 10M files, peak process RSS was 662 MiB. Full scorecard, dependency graph and bounded stress timings measure different operations. See [benchmarks and raw measurements](docs/BENCHMARKS.md) for exact revisions, hardware and methodology.
+Bounded stress uses sequential 100k-file shards, verifies every file's inventory and size, and reads and analyzes a deterministic 0.2% sample. At 10M files, peak process RSS was 662 MiB. See [benchmarks and raw measurements](docs/BENCHMARKS.md) for exact revisions, hardware and methodology.
 
 ## Documentation
 

@@ -13,9 +13,9 @@ Security fixes are provided for the latest stable Toolip release. Older releases
 
 Do not disclose vulnerabilities publicly before maintainers have had a reasonable opportunity to investigate.
 
-Report suspected vulnerabilities through GitHub's private vulnerability reporting feature for the Toolip repository. If unavailable, email **williams@zivoralabs.xyz** with subject `Toolip security report`, requesting confidential handling. Do not include live credentials.
+Report suspected vulnerabilities through GitHub's private vulnerability reporting feature for the Toolip repository. If unavailable, email **williams@zivoralabs.xyz** with subject `Toolip security report`, requesting confidential handling.
 
-Open-source license and compliance inquiries may be sent to **williams@zivoralabs.xyz** with subject `Toolip license compliance`. This is the shared Zivora Labs programme intake route. See [OpenChain programme](docs/OPENCHAIN-PROGRAMME.md).
+License and compliance inquiries may be sent to **williams@zivoralabs.xyz** with subject `Toolip license compliance`. This is the shared Zivora Labs programme intake route. See [OpenChain programme](docs/OPENCHAIN-PROGRAMME.md).
 
 Include, where possible:
 
@@ -60,17 +60,19 @@ Toolip's release verification includes a production dependency audit, security-c
 
 The preferred npm publishing path uses GitHub Actions trusted publishing/OIDC with least-privilege permissions and a separately protected release environment.
 
-## Batched PR security and release isolation
+## CI and release isolation
 
-For v3.2.1, each PR is validated with typechecks, build/tests, runtime dependency advisory audit, Gitleaks secrets scanning and CodeQL analysis. Security fixes require hostile-input and regression tests and must report partial/failed/unknown scan states honestly. See [the implementation plan](docs/V3.2.1-IMPLEMENTATION.md).
+Pull requests are validated with typechecks, build/tests, runtime dependency advisory audit, Gitleaks secrets scanning and CodeQL analysis. Security fixes require adversarial and regression tests. See [analysis status](docs/ANALYSIS-STATUS.md) for coverage and failure states.
 
 PR workflows never receive npm publish credentials. `publish.yml` and `github-release.yml` are manual-only, not automatically triggered by merges to `main`. Repository administrators must separately configure required PR checks, code scanning rules and protected `npm-release` environment reviewers; adding workflow YAML alone does not enforce these settings.
 
-`publish.yml` is configured for npm trusted publishing (OIDC, provenance, no stored token), but this remains a release target until the npm-side trusted publisher is registered and a real publish is verified. New analyzer security capabilities and signed reports are likewise release targets, not shipped guarantees until their issues are completed and verified.
+`publish.yml` uses npm trusted publishing with OIDC and provenance. Configure the npm-side trusted publisher and verify publication through the protected release workflow.
 
-## Pre-execution protection (in development — not complete)
+## Pre-execution protection
 
-Issues [#95](https://github.com/wbizmo/toolip/issues/95) (malicious-payload detection) and [#96](https://github.com/wbizmo/toolip/issues/96) (trusted pre-execution gate) remain required v3.2.1 work in Batches 11 and 16. The combined development branch contains an initial Stage A workflow: it scans immutable Git objects before Stage B, inspects exact npm and supported crates.io Cargo lock artifacts in memory without extraction or execution, verifies npm signatures/provenance and requires an administrator-owned Cargo archive digest policy before Stage B validates a short-lived approval artifact and installs/builds/tests PR content. This implementation remains incomplete and is not a complete malware or supply-chain verdict. Unknown scopes, unsupported ecosystems/package formats, install or build hooks, proc macros, binary archive content and malformed or oversized artifacts fail closed. Repository rulesets and required checks must be configured and verified separately. The scanner runs with read-only repository access and no publishing/deployment credentials. Do not rely on a scanner that runs after `npm ci` to stop malicious install scripts.
+Stage A scans immutable Git objects before Stage B installs dependencies, builds or runs tests. It inspects exact npm and supported crates.io Cargo lock artifacts in memory, verifies npm signatures and provenance, and checks Cargo archive digests against an administrator-owned policy. Stage B validates a short-lived approval artifact before executing project commands.
+
+Stage A blocks unknown scopes, unsupported ecosystems and package formats, install or build hooks, proc macros, binary archive content, and malformed or oversized artifacts. Configure the required repository checks and rulesets independently. The scanner uses read-only repository access without publishing or deployment credentials. Verify the protected scanner transition before enabling this gate. See [malicious-content analysis and the trust gate](docs/MALICIOUS-CONTENT-AND-TRUST-GATE.md).
 
 ## Secret scanning
 

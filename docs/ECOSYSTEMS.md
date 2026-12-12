@@ -1,9 +1,6 @@
 # Zero-configuration scanning
 
-Install a verified Toolip package using a supported patched Node.js release.
-From the repository root, run `toolip scan --offline --fail-on-incomplete`.
-For npm users, a version-pinned npx invocation can download the package
-before the CLI starts; npx itself is not an offline operation.
+[Install Toolip](DISTRIBUTION.md), then run `toolip scan --offline --fail-on-incomplete` from the repository root. Install the package in advance when working without network access.
 
 No project configuration, Toolip account or API key is required to start
 a baseline local scan. A policy file is optional: initialize one explicitly
@@ -19,14 +16,9 @@ with `toolip config init`. Do not execute target installation or build scripts.
 | Java      | Maven/Gradle declarations and resolved graph evidence |
 | PHP       | composer.json, composer.lock (including Laravel)      |
 
-A mixed repository may contain several of these. Exact resolver coverage
-depends on the graph and target profile. A declared version range is not a
-resolved installed dependency. Unsupported or absent resolution evidence,
-unavailable advisory data and skipped analysis must remain unknown/partial.
-See the existing ecosystem-specific inventory documents for exact contracts.
-For structured output use `-o report.json`; put outputs outside a target
-when using immutable evidence capture. For finding gates add `--fail-on high`.
-See ANALYSIS-STATUS.md for exit codes.
+Toolip recognizes mixed-language repositories automatically. Provide resolved lockfiles and graph evidence for exact dependency versions and target profiles. Missing resolution or advisory data results in partial coverage.
+
+Use `-o report.json` to save a report, `--fail-on high` to block high-severity findings, and an output directory outside the target for immutable evidence capture. See [analysis status](ANALYSIS-STATUS.md) for exit codes.
 
 ## Validation examples
 
@@ -35,6 +27,4 @@ into an empty temporary directory using npm install --ignore-scripts. Eight
 separate no-config fixtures (empty, npm, Python, Go, Rust, Maven, Composer,
 mixed) each emitted a JSON report and returned exit 3 with partial analysis
 under --offline --fail-on-incomplete. No credentials or project installation
-were required. This validates invocation and honest incomplete status, not
-all package-manager permutations, exact graph completeness or Windows/macOS.
-See BENCHMARK-METHODOLOGY.md and #110/#55 for larger-scale qualification.
+were required. This Linux test measured zero-configuration startup and offline exit status across the eight fixtures. See [benchmark methodology](BENCHMARK-METHODOLOGY.md) for the larger test suite.

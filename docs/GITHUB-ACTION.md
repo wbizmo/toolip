@@ -4,32 +4,9 @@
 
 Run a policy check in GitHub Actions with `wbizmo/toolip@v3.2.1`. See the [quick start](../README.md#github-actions) for a complete minimal workflow and [Marketplace publishing](MARKETPLACE.md) for release setup.
 
-The composite action in `action.yml` runs `toolip policy check`, writes a
-redacted SARIF 2.1.0 file, and returns the policy command's exit status. It
-installs the action revision's locked dependencies with lifecycle scripts
-disabled, verifies registry signatures, and then builds that pinned Toolip
-revision. It does not install or execute scripts from the scanned repository.
-SARIF artifact URIs are encoded from relative paths only. Absolute paths, URI
-schemes, traversal segments, control characters, overlong paths and malformed
-rule IDs are omitted or replaced with safe identifiers; the invocation is
-marked unsuccessful when such input is encountered. Stable fingerprints omit
-line numbers, preserve distinct same-rule occurrences and are schema-tested
-against the official SARIF 2.1.0 schema.
+The action runs `toolip policy check`, writes redacted SARIF 2.1.0 and returns the policy exit status. It builds its pinned scanner revision with locked dependencies, disabled lifecycle scripts and verified registry signatures. Target repository scripts are never executed.
 
-SARIF upload is available as an explicit opt-in with `upload-sarif: 'true'`.
-The composite action uses a pinned CodeQL uploader and only uploads for a PR
-whose head and base repository IDs are present and match, with the head marked
-as non-fork. The condition compares `toJSON(head.repo.fork)` to the literal
-string `false`; this prevents GitHub expression loose-equality coercion from
-treating a missing (`null`) fork field as boolean false. This covers
-same-repository `pull_request` and `pull_request_target` events and fails closed
-if repository metadata is absent.
-For non-PR events, only `push`, `schedule`, `workflow_dispatch`, and `release`
-are allowed. `workflow_run`, `merge_group`, and unknown event types are skipped
-because their PR source cannot be verified by this event payload. The calling
-job must grant `security-events: write`; the action cannot grant permissions
-itself. Use the separate upload-job example below when the workflow should
-keep that permission off the scanning job.
+Set `upload-sarif: 'true'` to enable GitHub Code Scanning uploads. Uploads require `security-events: write` and verified same-repository, non-fork pull requests, or `push`, `schedule`, `workflow_dispatch` and `release` events. Missing repository identity and other events skip upload. SARIF paths and identifiers are validated; malformed inputs fail the invocation. Fingerprints remain stable across line-number changes and preserve distinct occurrences.
 
 Pin the action to a reviewed immutable commit SHA. Keep the workflow token
 read-only for scanning, and grant `security-events: write` only to a separate
@@ -81,19 +58,10 @@ jobs:
           sarif_file: toolip.sarif
 ```
 
-Pin Toolip to a reviewed immutable commit SHA. The scan job has read
-permissions only; the separate upload job receives `security-events: write`
-only for the same-repository PR contexts or allowlisted non-PR events above.
-The artifact actions and GitHub Code Scanning uploader are also pinned to
-immutable SHAs. Fork scans never receive a write-scoped token.
+The scan job uses read-only permissions. The separate upload job receives `security-events: write` only for the verified events shown above. All actions use pinned commit SHAs.
 
-For a trust boundary that must run before `npm ci`, builds, or repository-owned
-commands, use Toolip's separate Stage A workflow. This action is a policy and
-SARIF integration for an already-running workflow; it is not a replacement for
-Stage A. GitHub repository rulesets, required checks, independent reviews,
-CODEOWNERS, signed-commit requirements, and restricted push rights remain
-server-side settings that maintainers must configure and verify.
+Use the separate Stage A workflow to scan untrusted code before dependency installation or builds. Configure required checks, CODEOWNERS, signed commits, reviews and restricted pushes in GitHub repository settings.
 
 ## GitHub Code Scanning ingestion
 
-GitHub requires physical file locations on SARIF results. The composite action preserves its full SARIF report at `sarif-output` and prepares a separate bounded upload artifact. Findings without a usable location remain in the original report; the upload reports the omitted count and preserves the original invocation executionSuccessful value. Omitting a locationless finding is an upload limitation, not an analysis execution failure. It never invents file locations or turns an incomplete policy decision into a pass. Upload still uses the existing allowlist and least-privilege permissions.
+GitHub requires physical file locations on SARIF results. The composite action preserves its full SARIF report at `sarif-output` and prepares a separate bounded upload artifact. Findings without a usable location remain in the original report; the upload reports the omitted count and preserves the original invocation executionSuccessful value. Locationless findings remain in the original SARIF and count toward the policy decision. The upload preserves the analysis status.

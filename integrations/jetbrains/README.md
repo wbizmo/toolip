@@ -1,9 +1,6 @@
 # Toolip JetBrains integration
 
-Target IntelliJ Platform build 253 / Java 21. With trusted Gradle 9.2.1 and
-JDK 21, run gradle buildPlugin verifyPluginStructure. Searchable settings
-index generation is disabled because configuration is through explicit actions.
-The plugin uses the same local versioned analyzer protocol as VS Code.
+Scan source and inspect pull request security from IntelliJ Platform IDEs (build 253, Java 21). Build the plugin with Gradle 9.2.1 and JDK 21 using `gradle buildPlugin verifyPluginStructure`.
 
 In a trusted project, Tools > Configure Toolip Local Analyzer selects verified
 absolute Node and CLI paths outside the project. Optional comma-separated rule
@@ -20,9 +17,9 @@ trusted key, report and exact subject pins; the existing CLI verifies the
 signed evidence. No pass is inferred from editor findings. Signed policy
 exceptions remain explicit in the existing Toolip policy workflow.
 
-The IntelliJ 2025.3.3 SDK candidate ZIP and structure checks passed in Linux
-validation. Marketplace signing, actual installed IDE host behavior and
-cross-platform verification remain separate from this build.
+## Distribution
+
+The IntelliJ 2025.3.3 plugin ZIP passed Linux build and structure checks. Marketplace signing and installed-host verification are tracked in [release validation](../../docs/RELEASE-VALIDATION.md).
 
 ## License
 
