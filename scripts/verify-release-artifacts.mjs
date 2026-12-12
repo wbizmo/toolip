@@ -18,7 +18,9 @@ export function expectedAssetNames(version) {
     ...['darwin-x64', 'darwin-arm64', 'linux-x64', 'linux-arm64'].map(
       (platform) => `toolip-${version}-${platform}.tar.gz`
     ),
-    `toolip-${version}-win32-x64.zip`
+    `toolip-${version}-win32-x64.zip`,
+    `toolip-${version}.cdx.json`,
+    `toolip-${version}.spdx.json`
   ];
 }
 

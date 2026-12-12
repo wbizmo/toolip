@@ -50,7 +50,7 @@ try {
   command(binary, [cli, '--version']);
   const destination = path.join(out, 'toolip-' + pkg.version + '-' + platform + (win ? '.zip' : '.tar.gz'));
   if (win) {
-    command('tar', ['-a', '-cf', destination, '-C', bundle, '.']);
+    command('tar', ['-a', '-cf', destination, '-C', bundle, 'app', 'runtime', 'toolip.cmd', 'manifest.json']);
   } else {
     // Use entry names without a leading ./, as required by the verified installer.
     command('tar', ['-czf', destination, '-C', bundle, 'app', 'runtime', 'toolip', 'manifest.json']);

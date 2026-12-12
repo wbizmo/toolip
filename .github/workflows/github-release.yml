@@ -95,6 +95,8 @@ jobs:
           set -euo pipefail
           VERSION="$(node -p "require('./package.json').version")"
           cp "toolip-${VERSION}.tgz" release-assets/
+          npm sbom --omit=dev --sbom-format=cyclonedx > "release-assets/toolip-${VERSION}.cdx.json"
+          npm sbom --omit=dev --sbom-format=spdx > "release-assets/toolip-${VERSION}.spdx.json"
           node scripts/create-release-manifest.mjs
       - name: Attest release assets
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a

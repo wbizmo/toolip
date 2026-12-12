@@ -88,11 +88,14 @@ jobs:
               core.setFailed('The release tag must reference this exact main commit.');
               return;
             }
-            await github.rest.repos.getReleaseByTag({
+            const { data: release } = await github.rest.repos.getReleaseByTag({
               owner: context.repo.owner,
               repo: context.repo.repo,
               tag
             });
+            if (release.draft || release.prerelease || release.immutable !== true) {
+              core.setFailed('Expected an immutable stable GitHub release.');
+            }
 
       - name: Check npm version availability
         id: availability
@@ -115,6 +118,23 @@ jobs:
       - name: Verify packed release candidate
         if: steps.availability.outputs.should_publish == 'true'
         run: npm run release:check
+
+      - name: Retrieve the verified released tarball
+        if: steps.availability.outputs.should_publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          mkdir verified-release
+          gh release download "v$VERSION" --dir verified-release
+          for asset in verified-release/*; do
+            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/github-release.yml" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          done
+          MANIFEST_SHA="$(sha256sum verified-release/release-manifest.json | cut -d ' ' -f 1)"
+          node scripts/verify-release-artifacts.mjs verified-release "$VERSION" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$MANIFEST_SHA"
+          cp "verified-release/toolip-${VERSION}.tgz" "toolip-${VERSION}.tgz"
+          node scripts/verify-tarball.mjs "toolip-${VERSION}.tgz"
 
       - name: Attest and verify the exact packed release candidate
         if: steps.availability.outputs.should_publish == 'true'
