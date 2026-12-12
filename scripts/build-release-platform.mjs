@@ -54,7 +54,7 @@ async function resolveGpg(win) {
         if (!candidate.msys) return file;
         const match = /^([a-z]):[\\\\/](.*)$/iu.exec(file);
         if (!match) throw new Error('Expected absolute Windows drive path for GnuPG');
-        return '/' + match[1].toLowerCase() + '/' + match[2].replaceAll('\\\\', '/');
+        return '/' + match[1].toLowerCase() + '/' + match[2].replaceAll('\\', '/');
       }
     };
   }
