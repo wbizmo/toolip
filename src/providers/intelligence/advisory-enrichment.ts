@@ -16,8 +16,8 @@ export type SourceResult = {
   origin?: 'live' | 'signed-snapshot';
 };
 const safe = (value: unknown, size = 256): string | undefined =>
-  typeof value === 'string'
-    ? redactSensitiveText(value.slice(0, size))
+  typeof value === 'string' && value.length <= 64 * 1024
+    ? redactSensitiveText(value).slice(0, size)
     : undefined;
 const array = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : [];
@@ -147,6 +147,7 @@ export async function enrichAdvisories(
     fetchImplementation?: typeof fetch;
     cache?: AdvisorySnapshotCache;
     maxAgeMs?: number;
+    partialOnAbort?: boolean;
   } = {}
 ) {
   if (
@@ -162,10 +163,14 @@ export async function enrichAdvisories(
   const output: Array<{ id: string; sources: SourceResult[] }> = [];
   let snapshotWriteFailed = false;
   let lastNvdRequest = 0;
-  for (const id of [...new Set(ids)]) {
+  const unique = [...new Set(ids)];
+  for (const id of unique) {
+    if (signal.aborted && options.partialOnAbort) break;
     signal.throwIfAborted();
     const sources: SourceResult[] = [];
     for (const source of ['GHSA', 'NVD'] as const) {
+      if (signal.aborted && options.partialOnAbort) break;
+      signal.throwIfAborted();
       if (source === 'NVD' && !cvePattern.test(id)) {
         sources.push({ source, status: 'not-applicable', records: [] });
         continue;
@@ -260,24 +265,30 @@ export async function enrichAdvisories(
           }
         }
       } catch {
+        if (signal.aborted && options.partialOnAbort) break;
         signal.throwIfAborted();
         if (sources.at(-1)?.source === source) sources.pop();
         sources.push({ source, status: 'unavailable', records: [] });
       }
     }
-    output.push({ id, sources });
+    if (sources.length) output.push({ id, sources });
   }
   return {
     scope: 'metadata-only' as const,
     packageMatch: 'not-asserted' as const,
-    state: output.every((item) =>
-      item.sources.every(
-        (source) =>
-          source.status === 'available' || source.status === 'not-applicable'
+    state:
+      output.length === unique.length &&
+      output.every(
+        (item) =>
+          item.sources.length === 2 &&
+          item.sources.every(
+            (source) =>
+              source.status === 'available' ||
+              source.status === 'not-applicable'
+          )
       )
-    )
-      ? 'complete'
-      : 'incomplete',
+        ? 'complete'
+        : 'incomplete',
     advisories: output,
     ...(snapshotWriteFailed ? { snapshotWriteFailed: true } : {})
   };

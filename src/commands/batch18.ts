@@ -32,6 +32,14 @@ export function registerBatch18Commands(program: Command): void {
       .requiredOption('--report <file>', 'Local Toolip JSON report.')
       .requiredOption('--project-root <path>', 'Explicit project scope.')
       .option(
+        '--finding-file <path>',
+        'Exact report file to disambiguate a finding ID.'
+      )
+      .option(
+        '--report-root-base <absolute-path>',
+        'Original working directory for legacy relative report roots.'
+      )
+      .option(
         '--local-model <name>',
         'Optional operator-run network-isolated Ollama model (cloud disabled; TOOLIP_LOCAL_MODEL_NETWORK_ISOLATED=1).'
       )
@@ -56,6 +64,8 @@ export function registerBatch18Commands(program: Command): void {
           offline?: boolean;
           dryRun?: boolean;
           sourceLine?: string;
+          findingFile?: string;
+          reportRootBase?: string;
         }
       ) => {
         if (intent === 'suggest-fix' && !opts.dryRun)
@@ -64,10 +74,18 @@ export function registerBatch18Commands(program: Command): void {
           throw new ToolipError(
             'Local model access requires explicit consent and cannot run offline.'
           );
+        if (
+          opts.localModel &&
+          process.env.TOOLIP_LOCAL_MODEL_NETWORK_ISOLATED !== '1'
+        )
+          throw new ToolipError(
+            'Local model requires TOOLIP_LOCAL_MODEL_NETWORK_ISOLATED=1 after verifying cloud is disabled and the daemon is network-isolated.'
+          );
         const evidence = await loadAdviceEvidence(
           opts.report,
           finding,
-          opts.projectRoot
+          opts.projectRoot,
+          { file: opts.findingFile, reportRootBase: opts.reportRootBase }
         );
         if (
           opts.sourceLine &&
@@ -259,6 +277,7 @@ export function registerBatch18Commands(program: Command): void {
       options: {
         consent: true,
         expiresAt,
+        warn: (message: string) => console.error(message),
         audit: (event: VaultAuditEvent) =>
           console.error(serializeJsonOutputBounded(event))
       }
@@ -405,7 +424,7 @@ export function registerBatch18Commands(program: Command): void {
             {
               feature: 'external-vault',
               destination: 'selected operator-configured HTTPS provider',
-              data: 'authorized scoped secret identity and credentials; explicit get returns value'
+              data: 'authorized scoped secret identity and credentials; set sends the piped secret value to the selected provider; get returns the value locally'
             },
             {
               feature: 'GitHub integrations',

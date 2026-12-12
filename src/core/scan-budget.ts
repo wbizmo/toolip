@@ -252,11 +252,10 @@ function abortable<T>(
           : new ProviderError('timed_out', 'Provider request timed out.')
       );
     };
-    if (signal.aborted) {
-      onAbort();
-      return;
-    }
-    signal.addEventListener('abort', onAbort, { once: true });
+    // Attach a rejection handler even if the operation synchronously aborted
+    // while producing its promise; otherwise a late rejection escapes the budget.
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
     promise.then(
       (value) => {
         signal.removeEventListener('abort', onAbort);

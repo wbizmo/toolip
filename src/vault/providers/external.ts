@@ -144,7 +144,7 @@ function awsRequest(
 export type VaultAuditEvent = Readonly<{
   provider: ExternalVaultProvider;
   operation: 'get' | 'list' | 'set' | 'rotate';
-  outcome: 'success' | 'failed';
+  outcome: 'success' | 'failed' | 'unknown';
   at: string;
 }>;
 export type VaultOptions = {
@@ -154,12 +154,22 @@ export type VaultOptions = {
   now?: Date;
   audit?: (event: VaultAuditEvent) => void;
   expiresAt?: string;
+  warn?: (message: string) => void;
 };
+function credentialDeadline(options: VaultOptions): number | undefined {
+  if (!options.expiresAt) return undefined;
+  return (
+    Date.now() +
+    Date.parse(options.expiresAt) -
+    (options.now ?? new Date()).getTime()
+  );
+}
 async function audited<T>(
   config: VaultConfig,
   operation: VaultAuditEvent['operation'],
   options: VaultOptions,
-  run: () => Promise<T>
+  run: () => Promise<T>,
+  unknownOutcome?: () => boolean
 ): Promise<T> {
   let result: T;
   const event = (outcome: VaultAuditEvent['outcome']) => {
@@ -188,9 +198,12 @@ async function audited<T>(
       throw invalid();
     result = await run();
   } catch {
-    event('failed');
+    const unknown = unknownOutcome?.() === true;
+    event(unknown ? 'unknown' : 'failed');
     throw new ToolipError(
-      'External vault operation failed; no secret was returned; outcome may be unknown. No fallback attempted.',
+      unknown
+        ? 'External vault mutation outcome unknown; no automatic retry or fallback attempted.'
+        : 'External vault operation failed; no secret was returned. No fallback attempted.',
       { code: 'VAULT_EXTERNAL_OPERATION_FAILED' }
     );
   }
@@ -228,6 +241,7 @@ async function readExternalSecret(
   const common = {
     allowed: true,
     signal: options.signal,
+    credentialDeadlineAt: credentialDeadline(options),
     fetchImplementation: options.fetchImplementation,
     maxBytes: 256 * 1024,
     retryRead: true
@@ -240,6 +254,7 @@ async function readExternalSecret(
         await optionalJson(request.url, {
           ...common,
           method: 'POST',
+          retryReadPost: true,
           headers: request.headers,
           body: request.body
         })
@@ -379,6 +394,7 @@ export async function listExternalSecrets(
     const common = {
       allowed: true,
       signal: options.signal,
+      credentialDeadlineAt: credentialDeadline(options),
       fetchImplementation: options.fetchImplementation,
       maxBytes: 256 * 1024,
       retryRead: true
@@ -398,10 +414,34 @@ export async function listExternalSecrets(
         })
       );
       const keys = record(response.data).keys;
-      if (!Array.isArray(keys)) throw invalid();
-      names = keys.filter(
-        (key: unknown) => !(typeof key === 'string' && key.endsWith('/'))
+      if (
+        !Array.isArray(keys) ||
+        keys.length > 512 ||
+        keys.some(
+          (key) =>
+            typeof key !== 'string' ||
+            key.length > 1024 ||
+            !key ||
+            [...key].some(
+              (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127
+            )
+        )
+      )
+        throw invalid();
+      const leaves = keys.filter((key: string) => !key.endsWith('/'));
+      names = leaves.filter((key: string) =>
+        /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/u.test(key)
       );
+      if (leaves.length !== names.length) {
+        try {
+          options.warn?.(
+            'Unsupported Vault leaf names omitted: ' +
+              (leaves.length - names.length)
+          );
+        } catch {
+          /* warning sink cannot change a provider outcome */
+        }
+      }
     } else if (config.provider === '1password') {
       const vaultId = slug(config.vaultId);
       const response = await optionalJson(
@@ -448,7 +488,9 @@ export async function mutateExternalSecret(
     | { operation: 'set'; value: string; cas?: number; requestId?: string }
     | { operation: 'rotate'; requestId?: string },
   options: VaultOptions
-): Promise<{ state: 'updated' | 'rotation-requested' }> {
+): Promise<{
+  state: 'updated' | 'rotation-requested' | 'version-not-current';
+}> {
   if (
     input.operation === 'set' &&
     Buffer.byteLength(JSON.stringify(input.value)) > 250 * 1024
@@ -456,93 +498,119 @@ export async function mutateExternalSecret(
     throw new ToolipError(
       'Encoded secret exceeds request budget; no request was sent.'
     );
-  return audited(config, input.operation, options, async () => {
-    const scopedName = scopedPrefix(scope, authorized) + slug(name);
-    const common = {
-      allowed: true,
-      signal: options.signal,
-      fetchImplementation: options.fetchImplementation,
-      maxBytes: 256 * 1024,
-      method: 'POST' as const
-    };
-    if (
-      input.operation === 'set' &&
-      (!input.value || Buffer.byteLength(input.value) > 64 * 1024)
-    )
-      throw invalid();
-    if (config.provider === 'vault' && input.operation === 'set') {
+  let dispatched = false;
+  let definitiveFailure = false;
+  return audited(
+    config,
+    input.operation,
+    options,
+    async () => {
+      const scopedName = scopedPrefix(scope, authorized) + slug(name);
+      const common = {
+        allowed: true,
+        signal: options.signal,
+        credentialDeadlineAt: credentialDeadline(options),
+        fetchImplementation: options.fetchImplementation,
+        maxBytes: 256 * 1024,
+        method: 'POST' as const,
+        onDispatch: () => {
+          dispatched = true;
+        },
+        onHttpFailure: (status: number) => {
+          definitiveFailure =
+            status >= 400 && status < 500 && status !== 408 && status !== 429;
+        }
+      };
       if (
-        !Number.isSafeInteger(input.cas) ||
-        input.cas === undefined ||
-        input.cas < 1 ||
-        input.cas >= Number.MAX_SAFE_INTEGER
+        input.operation === 'set' &&
+        (!input.value || Buffer.byteLength(input.value) > 64 * 1024)
       )
         throw invalid();
-      const response = record(
-        await optionalJson(
-          new URL(
-            '/v1/' + slug(config.mount) + '/data/' + scopedName,
-            origin(config.origin)
-          ),
-          {
-            ...common,
-            method: 'PATCH',
-            headers: {
-              'x-vault-token': credential(config.credential),
-              'content-type': 'application/merge-patch+json'
-            },
-            body: JSON.stringify({
-              options: { cas: input.cas },
-              data: { value: input.value }
-            })
-          }
+      if (config.provider === 'vault' && input.operation === 'set') {
+        if (
+          !Number.isSafeInteger(input.cas) ||
+          input.cas === undefined ||
+          input.cas < 1 ||
+          input.cas >= Number.MAX_SAFE_INTEGER
         )
+          throw invalid();
+        const response = record(
+          await optionalJson(
+            new URL(
+              '/v1/' + slug(config.mount) + '/data/' + scopedName,
+              origin(config.origin)
+            ),
+            {
+              ...common,
+              method: 'PATCH',
+              headers: {
+                'x-vault-token': credential(config.credential),
+                'content-type': 'application/merge-patch+json'
+              },
+              body: JSON.stringify({
+                options: { cas: input.cas },
+                data: { value: input.value }
+              })
+            }
+          )
+        );
+        if (record(response.data).version !== input.cas + 1) throw invalid();
+        return { state: 'updated' };
+      }
+      if (config.provider !== 'aws') throw invalid();
+      const prefix =
+        'arn:aws:secretsmanager:' +
+        config.region +
+        ':' +
+        config.account +
+        ':secret:' +
+        scopedName +
+        '-';
+      const arn = config.secretArn;
+      if (
+        !arn?.startsWith(prefix) ||
+        !/^[A-Za-z0-9]{6}$/u.test(arn.slice(prefix.length))
+      )
+        throw invalid();
+      const requestId = input.requestId;
+      if (requestId === undefined) throw invalid();
+      if (!/^[A-Za-z0-9-]{32,64}$/u.test(requestId)) throw invalid();
+      const operation =
+        input.operation === 'set' ? 'PutSecretValue' : 'RotateSecret';
+      const parameters = {
+        SecretId: arn,
+        ClientRequestToken: requestId,
+        ...(input.operation === 'set' ? { SecretString: input.value } : {})
+      };
+      const request = awsRequest(
+        config,
+        scopedName,
+        options.now ?? new Date(),
+        operation,
+        parameters
       );
-      if (record(response.data).version !== input.cas + 1) throw invalid();
-      return { state: 'updated' };
-    }
-    if (config.provider !== 'aws') throw invalid();
-    const prefix =
-      'arn:aws:secretsmanager:' +
-      config.region +
-      ':' +
-      config.account +
-      ':secret:' +
-      scopedName +
-      '-';
-    const arn = config.secretArn;
-    if (
-      !arn?.startsWith(prefix) ||
-      !/^[A-Za-z0-9]{6}$/u.test(arn.slice(prefix.length))
-    )
-      throw invalid();
-    const requestId = input.requestId;
-    if (requestId === undefined) throw invalid();
-    if (!/^[A-Za-z0-9-]{32,64}$/u.test(requestId)) throw invalid();
-    const operation =
-      input.operation === 'set' ? 'PutSecretValue' : 'RotateSecret';
-    const parameters = {
-      SecretId: arn,
-      ClientRequestToken: requestId,
-      ...(input.operation === 'set' ? { SecretString: input.value } : {})
-    };
-    const request = awsRequest(
-      config,
-      scopedName,
-      options.now ?? new Date(),
-      operation,
-      parameters
-    );
-    const result = record(
-      await optionalJson(request.url, {
-        ...common,
-        headers: request.headers,
-        body: request.body
-      })
-    );
-    if (result.ARN !== arn || result.VersionId !== requestId) throw invalid();
-    return {
-      state: input.operation === 'set' ? 'updated' : 'rotation-requested'
-    };
-  });
+      const result = record(
+        await optionalJson(request.url, {
+          ...common,
+          headers: request.headers,
+          body: request.body
+        })
+      );
+      if (result.ARN !== arn || result.VersionId !== requestId) throw invalid();
+      if (input.operation === 'set') {
+        if (
+          !Array.isArray(result.VersionStages) ||
+          result.VersionStages.some((stage) => typeof stage !== 'string')
+        )
+          throw invalid();
+        return {
+          state: result.VersionStages.includes('AWSCURRENT')
+            ? 'updated'
+            : 'version-not-current'
+        };
+      }
+      return { state: 'rotation-requested' };
+    },
+    () => dispatched && !definitiveFailure
+  );
 }

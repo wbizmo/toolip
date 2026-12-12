@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import { enrichOsvEvidence } from '../src/providers/intelligence/advisory-enrichment.js';
+import {
+  enrichAdvisories,
+  enrichOsvEvidence
+} from '../src/providers/intelligence/advisory-enrichment.js';
 import { createReport } from '../src/core/report.js';
 import { generateSbom } from '../src/core/sbom/generate.js';
 import type { Finding } from '../src/contracts/finding.js';
@@ -79,4 +82,32 @@ describe('Batch 18 integration contracts', () => {
     ).rejects.toThrow('Offline SBOM');
     expect(goCommandRunner).not.toHaveBeenCalled();
   });
+});
+
+it('retains completed GHSA evidence when the optional enrichment deadline aborts a stalled NVD request', async () => {
+  const controller = new AbortController();
+  const fetcher = vi.fn<typeof fetch>(async (url) => {
+    if (String(url).includes('api.github.com'))
+      return Response.json([
+        {
+          ghsa_id: 'GHSA-abcd-1234-efgh',
+          cve_id: 'CVE-2021-44906',
+          vulnerabilities: []
+        }
+      ]);
+    controller.abort();
+    throw new Error('stalled provider cancelled');
+  });
+  const result = await enrichAdvisories(['CVE-2021-44906', 'CVE-2024-1234'], {
+    online: true,
+    partialOnAbort: true,
+    signal: controller.signal,
+    fetchImplementation: fetcher
+  });
+  expect(result.state).toBe('incomplete');
+  expect(result.advisories[0]?.sources[0]).toMatchObject({
+    source: 'GHSA',
+    status: 'available'
+  });
+  expect(fetcher).toHaveBeenCalledTimes(2);
 });

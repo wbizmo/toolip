@@ -24,7 +24,9 @@ const safeCategories = new Set([
   'configuration'
 ]);
 const cleaned = (value: unknown, limit: number): string =>
-  typeof value === 'string' ? redactSensitiveText(value.slice(0, limit)) : '';
+  typeof value === 'string' && value.length <= 64 * 1024
+    ? redactSensitiveText(value).slice(0, limit)
+    : '';
 
 export type AdviceEvidence = Readonly<{
   findingId: string;
@@ -56,7 +58,11 @@ function safeLine(value: unknown): value is string {
     typeof value === 'string' &&
     value.length <= 512 &&
     ![...value].some(
-      (char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127
+      (char) =>
+        (char.charCodeAt(0) < 32 && char !== '\t') ||
+        char.charCodeAt(0) === 127 ||
+        char === '\u2028' ||
+        char === '\u2029'
     ) &&
     redactSensitiveText(value) === value
   );
@@ -84,7 +90,7 @@ export async function loadPatchContext(
     relative.startsWith('..' + path.sep) ||
     path.isAbsolute(relative) ||
     relative.split(path.sep).some((part) => part.startsWith('.')) ||
-    !/^[A-Za-z0-9_./-]+$/u.test(relative.split(path.sep).join('/'))
+    !/^[A-Za-z0-9_./ -]+$/u.test(relative.split(path.sep).join('/'))
   )
     throw new ToolipError('Patch location is not an eligible project file.');
   if ((await realpath(requested)) !== requested)
@@ -111,7 +117,8 @@ export async function loadPatchContext(
 export async function loadAdviceEvidence(
   reportPath: string,
   findingId: string,
-  projectRoot: string
+  projectRoot: string,
+  selection: { file?: string; reportRootBase?: string } = {}
 ): Promise<AdviceEvidence> {
   if (!findingId || findingId.length > 1024)
     throw new ToolipError('Invalid finding identifier.');
@@ -123,7 +130,14 @@ export async function loadAdviceEvidence(
     typeof report.root !== 'string' ||
     !Array.isArray(report.findings) ||
     report.findings.length > 50000 ||
-    (await realpath(report.root)) !== (await realpath(projectRoot))
+    (!path.isAbsolute(report.root) &&
+      (!selection.reportRootBase ||
+        !path.isAbsolute(selection.reportRootBase))) ||
+    (await realpath(
+      path.isAbsolute(report.root)
+        ? report.root
+        : path.resolve(selection.reportRootBase ?? '', report.root)
+    )) !== (await realpath(projectRoot))
   )
     throw new ToolipError(
       'Report does not match the explicitly selected project.'
@@ -132,10 +146,14 @@ export async function loadAdviceEvidence(
     (item: unknown) =>
       item &&
       typeof item === 'object' &&
-      (item as Record<string, unknown>).id === findingId
+      (item as Record<string, unknown>).id === findingId &&
+      (selection.file === undefined ||
+        (item as Record<string, unknown>).file === selection.file)
   );
   if (matches.length !== 1)
-    throw new ToolipError('Finding is missing or ambiguous.');
+    throw new ToolipError(
+      'Finding is missing or ambiguous; use --finding-file to select an exact file.'
+    );
   const finding = record(matches[0]);
   if (typeof finding.severity !== 'string' || !severities.has(finding.severity))
     throw new ToolipError('Invalid finding severity.');
@@ -190,7 +208,7 @@ export async function advise(
       Number.isSafeInteger(patch.line) &&
       patch.line > 0 &&
       /^[a-f0-9]{64}$/u.test(patch.sha256) &&
-      /^[A-Za-z0-9_./-]+$/u.test(patch.file) &&
+      /^[A-Za-z0-9_./ -]+$/u.test(patch.file) &&
       !patch.file.startsWith('/') &&
       !patch.file.split('/').some((part) => part.startsWith('.')) &&
       patch.file === evidence.location?.replace(/^\.\//u, '')

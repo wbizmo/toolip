@@ -12,6 +12,11 @@ export type OptionalHttpOptions = {
   maxBytes?: number;
   timeoutMs?: number;
   retryRead?: boolean;
+  /** Only a semantically read-only POST may opt into retry. */
+  retryReadPost?: boolean;
+  credentialDeadlineAt?: number;
+  onDispatch?: () => void;
+  onHttpFailure?: (status: number) => void;
   acceptEmptyList404?: boolean;
 };
 
@@ -44,7 +49,13 @@ export async function optionalJson(
     throw new ToolipError('Provider byte budget exceeded.', {
       code: 'PROVIDER_BUDGET_EXCEEDED'
     });
-  const timeoutMs = options.timeoutMs ?? 15_000;
+  const remaining =
+    options.credentialDeadlineAt === undefined
+      ? Infinity
+      : options.credentialDeadlineAt - Date.now();
+  if (remaining <= 0)
+    throw new ToolipError('Provider credential expired before request.');
+  const timeoutMs = Math.min(options.timeoutMs ?? 15_000, remaining);
   const { budget, dispose } = createScanBudget({
     totalMs: timeoutMs,
     requestTimeoutMs: timeoutMs,
@@ -54,8 +65,15 @@ export async function optionalJson(
   try {
     return await withBudget(
       async (signal) => {
+        signal.throwIfAborted();
+        if (
+          options.credentialDeadlineAt !== undefined &&
+          Date.now() >= options.credentialDeadlineAt
+        )
+          throw new ToolipError('Provider credential expired before request.');
         let response: Response;
         try {
+          options.onDispatch?.();
           response = await (options.fetchImplementation ?? globalThis.fetch)(
             url,
             {
@@ -75,6 +93,7 @@ export async function optionalJson(
           !response.ok &&
           !(options.acceptEmptyList404 && response.status === 404)
         ) {
+          options.onHttpFailure?.(response.status);
           void response.body?.cancel().catch(() => undefined);
           throw Object.assign(
             new Error('Provider returned HTTP ' + response.status + '.'),
@@ -138,7 +157,8 @@ export async function optionalJson(
           options.retryRead &&
           (options.method === undefined ||
             options.method === 'GET' ||
-            options.method === 'HEAD')
+            options.method === 'HEAD' ||
+            (options.method === 'POST' && options.retryReadPost === true))
             ? 2
             : 0
       }

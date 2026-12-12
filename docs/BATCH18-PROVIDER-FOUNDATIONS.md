@@ -35,3 +35,5 @@ Provider specifications:
 - https://nvd.nist.gov/developers/vulnerabilities
 
 Signed report verification accepts the same bounded 64 MiB file ceiling as the report writer; canonical signature payloads retain the existing 32 MiB limit. NVD requests are spaced at least 6.1 seconds within each call (no automatic NVD retries). A snapshot write failure does not invalidate live advisory data.
+
+For duplicate finding IDs use `--finding-file` with the exact report file; legacy relative report roots require `--report-root-base` with the original absolute working directory. Vault listing omits unsupported leaf names with a value-free count warning. A dispatched but unconfirmed mutation emits audit outcome `unknown`; an acknowledged AWS version lacking `AWSCURRENT` reports `version-not-current`. Credential expiry is checked before each attempt; only semantically read-only AWS GetSecretValue POSTs may retry. Optional enrichment uses the remaining scan deadline, with a reporting reserve and partial evidence retained when time expires.

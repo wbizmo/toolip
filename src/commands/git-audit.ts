@@ -1,3 +1,4 @@
+import { realpath } from 'node:fs/promises';
 import type { Command } from 'commander';
 import chalk from 'chalk';
 import { runGitAudit } from '../core/git-audit.js';
@@ -18,7 +19,8 @@ export function registerGitAuditCommand(program: Command): void {
       'Write Git audit report to JSON or Markdown.'
     )
     .action(async (options: { path: string; output?: string }) => {
-      const result = await runGitAudit(options.path);
+      const root = await realpath(options.path);
+      const result = await runGitAudit(root);
 
       console.log(chalk.bold('Toolip Git Audit'));
       console.log('');
@@ -45,7 +47,7 @@ export function registerGitAuditCommand(program: Command): void {
       const report = createReport({
         version: TOOLIP_VERSION,
         command: 'git-audit',
-        root: options.path,
+        root,
         findings: result.findings
       });
 
