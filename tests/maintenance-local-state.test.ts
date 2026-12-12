@@ -57,7 +57,7 @@ describe('maintenance local-state safety (#31–#33)', () => {
       expect((await listSecrets({ masterPassword: 'synthetic', vaultPath })).map(e => e.key)).toEqual(['A','B','C']);
     });
   }, 20000);
-  it('preserves vault on malformed lock contention', async () => {
+  it('preserves ordinary vault write/read behavior', async () => {
     await temp(async root => {
       const vaultPath = path.join(root, 'vault.json');
       await initVault('synthetic', vaultPath);
