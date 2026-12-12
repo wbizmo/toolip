@@ -1,8 +1,8 @@
 # Git hook integrations
 
-Toolip checks the staged Git index by default. Install the trusted Toolip
-package first; the hook never downloads packages or executes npm lifecycle
-scripts on its own. The check is not proof that the whole repository is clean.
+Protect commits with Toolip's staged Git checks. Install Toolip first; the hook
+runs locally without downloading packages or executing npm lifecycle scripts.
+Use `toolip scan` for whole-project analysis.
 
 ## Native Git and Husky
 

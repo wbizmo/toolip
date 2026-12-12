@@ -1,11 +1,11 @@
-# Analysis status, exit codes and isolation
+# Analysis status and exit codes
 
-Toolip never reports "clean" for work it did not complete. Every analysis ends in one of three states.
+Use the analysis state and exit code to determine coverage and configure CI gates.
 
 | State      | Meaning                                                                                                                            |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `complete` | Every eligible input was examined. A clean result means the executed checks found no issues.                                       |
-| `partial`  | Some eligible inputs were skipped, failed, cancelled or timed out. Findings are real; absence of findings is **not** an all-clear. |
+| `partial`  | Some eligible inputs were skipped, failed, cancelled or timed out. Findings remain available; coverage is incomplete. |
 | `failed`   | The analyzer failed or timed out, or nothing eligible could be examined.                                                           |
 
 JSON output (`--json`) includes an `analysis` block with `state`, `complete`, `reason`, `eligible`, `scanned`, `skipped` and `failed`. Human output prints the state to stderr whenever it is not `complete`.
@@ -22,13 +22,13 @@ JSON output (`--json`) includes an `analysis` block with `state`, `complete`, `r
 
 `--fail-on <critical|high|medium|low|info|none>` sets the findings gate. `--no-fail-on-incomplete` can tolerate partial coverage in non-staged scans, including explicit `pre-commit --full` runs. **Staged pre-commit always blocks unexamined eligible inputs**, even with the opt-out flag. Nothing-scanned/failed analysis always exits 4; when findings and incomplete coverage coexist, the highest applicable exit code wins.
 
-## Enforceable analyzer termination
+## Timeouts and cancellation
 
-A timeout in a single JavaScript thread cannot interrupt synchronous CPU work. Analyzers that declare `isolation` (the AST analyzer) run in a `worker_thread`; on deadline or cancellation the runner terminates the worker and waits for it. In-process analyzers get a deadline and `AbortSignal`; if they ignore it, they are reported `unresponsive` after a grace period rather than as stopped. Concurrency is capped and results keep input order, so sibling analyzers still report when one times out or fails.
+The AST analyzer runs in a worker thread that Toolip terminates on timeout or cancellation. In-process analyzers get a deadline and `AbortSignal`; if they ignore it, they are reported `unresponsive` after a grace period rather than as stopped. Concurrency is capped and results keep input order, so sibling analyzers still report when one times out or fails.
 
 ## Scan budget for registry lookups
 
-`scorecard` and dependency scans share a budget: a 1–600,000 ms overall deadline, `AbortSignal`, a 1–600,000 ms per-request timeout and provider concurrency from 1–32. Transient failures (429/5xx/network) retry at most five times, honouring `Retry-After` with jitter capped at 60 seconds. Invalid caller-supplied budgets or retry settings are rejected. Malformed registry responses fail closed. Unmeasured dependencies make the dependency dimension "unmeasured" and the run `partial`, never a healthy score.
+`scorecard` and dependency scans share a budget: a 1–600,000 ms overall deadline, `AbortSignal`, a 1–600,000 ms per-request timeout and provider concurrency from 1–32. Transient failures (429/5xx/network) retry at most five times, honouring `Retry-After` with jitter capped at 60 seconds. Invalid caller-supplied budgets or retry settings are rejected. Malformed registry responses and unmeasured dependencies produce incomplete results.
 
 ## Optional dependencies
 

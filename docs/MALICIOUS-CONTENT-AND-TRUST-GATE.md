@@ -1,6 +1,6 @@
 # Malicious content and pre-execution trust gate
 
-## Current static analysis status
+## Static analysis
 
 `toolip doctor` includes an experimental, non-executing malicious-content pass.
 It recognizes root and workspace npm script entrypoints, follows literal
@@ -58,10 +58,10 @@ malicious or safe.
 A synthetic regression now traces an encoded `eslint.config.js` import to an
 extensionless outbound payload in both the repository analyzer and Stage A; the
 unchanged target is included in the trace and no fixture content is executed.
-The current pass is not a complete implementation of issue #95. It does not yet
-cover all shell/PowerShell semantics, every CI provider, archive-contained
-references, general magic-byte classification, robust parser diagnostics for
-every configuration format, or calibrated false-positive/negative rates.
+Coverage is limited to supported shell and PowerShell patterns, CI providers,
+configuration formats and visible references. General binary classification,
+archive-contained references and calibrated detection rates remain outside
+this analysis scope.
 Credential and persistence patterns are deliberately narrow and do not model
 all platforms or secret stores. Stage A classifies executable magic in changed
 PR blobs as unsupported/incomplete; it does not disassemble or execute those

@@ -8,7 +8,7 @@ Toolip uses the deps.dev v3 API to inspect exact npm package versions.
 toolip package-health express 5.0.0
 ```
 
-The command reports published date, deprecation, SPDX license identifiers, advisory identifiers, dependency graph size, related projects, and provenance/attestation metadata reported by deps.dev. It labels how many records deps.dev marks verified, but **Toolip does not independently verify those signatures, issuer identities, repository identities, or artifact digests in this command**. These provider annotations are evidence to review, not a package trust verdict.
+The command reports published date, deprecation, SPDX license identifiers, advisory identifiers, dependency graph size, related projects, and provenance/attestation metadata reported by deps.dev. Verification labels reflect deps.dev's reported status. Use the trusted Stage A workflow for independent artifact and signature verification.
 
 For the repository being checked by the trusted Stage A workflow, the gate
 checks each npm tarball against the exact lockfile integrity and runs

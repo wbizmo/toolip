@@ -1,6 +1,6 @@
-# Secret scanning implementation
+# Secret scanning
 
-This document describes the v3.2.1 implementation work. The published npm package remains v2.2.1 until the final release is explicitly approved; package users should consult documentation shipped with their installed version.
+Find exposed credentials in source, configuration and Git changes. Toolip redacts matched secret values in reports.
 
 ## Files and budgets
 

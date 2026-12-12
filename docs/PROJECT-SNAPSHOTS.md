@@ -1,8 +1,6 @@
 # Project snapshots and incremental analysis
 
-This document describes the implementation on the combined Batches 07–16
-branch. The public npm package is still `toolip@2.2.1`; the v3.2.1 work remains
-in Draft PR #104 and has not been released.
+Toolip captures a shared project snapshot for consistent scan results and reuses unchanged file data during incremental analysis.
 
 ## Execution model
 

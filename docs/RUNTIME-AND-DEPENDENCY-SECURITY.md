@@ -1,6 +1,6 @@
 # Runtime and Dependency Security
 
-The Node.js executable is part of Toolip's security boundary. A green `npm audit` cannot patch a vulnerable Node.js binary, and `package.json#engines` alone does not stop an install (npm treats it as a warning unless `engine-strict` is set). Toolip therefore enforces its runtime floor in three places: the CLI itself, CI, and the packed artifact.
+Toolip checks the Node.js runtime version in the CLI, CI and packaged release. Install a supported patched runtime before scanning.
 
 ## Supported runtimes
 
@@ -21,11 +21,11 @@ The minimum versions include the [December 9, 2026 Node.js security updates](htt
 
 `scripts/verify-node.mjs` is dependency-free (it runs before `npm ci`) and fails the Node 22/24 × Linux/macOS/Windows matrix, the static job and release checks when the resolved `process.versions.node` is below the floor, when `engines.node` admits an unpatched version (e.g. 22.23.3, 24.22.0) or any unsupported major. Tests reject previous patch floors and accept 22.24.0 and 24.24.0 or newer releases within those supported majors. CI uses `check-latest` so matrix cells run the newest patch release.
 
-Containers, deployment images and standalone runtimes must be rebuilt with a patched Node.js image; Toolip cannot verify those from the package.
+Rebuild containers, deployment images and standalone runtimes with a supported patched Node.js release. Verify the runtime with `node --version` and `toolip self-test`.
 
 ## Reachability review of the October 2026 Node.js advisories
 
-This is an applicability review, not a claim of a proven Toolip exploit.
+The table maps upstream advisories to Toolip's runtime and dependencies.
 
 | Advisory                                        | Toolip use                                                                                                                                                                                                    | Assessment                                                                                            |
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |

@@ -1,6 +1,6 @@
 # Git Security Behavior
 
-How Toolip's Git-facing features decide what to scan, where hooks go, and what "ignored" means. These guarantees apply to the unreleased v3.2.1 work (Batch 02); the published v2.2.1 behaves as described in its own release notes.
+Learn how Toolip scans staged content, installs Git hooks and applies ignore rules.
 
 ## Pre-commit scans what will be committed
 
