@@ -69,12 +69,17 @@ export function parseStageAReviewedDependencyPolicy(text, now = Date.now()) {
       'issuedAt',
       'expiresAt',
       'lockfileSha256',
+      'nextLockfileSha256',
       'entries',
       'reviewedRegistryArchives'
     ]) ||
     doc.version !== 1 ||
     !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(doc.repository ?? '') ||
     !/^[a-f0-9]{64}$/u.test(doc.lockfileSha256 ?? '') ||
+    (doc.nextLockfileSha256 !== undefined &&
+      (!/^[a-f0-9]{64}$/u.test(doc.nextLockfileSha256) ||
+        doc.nextLockfileSha256 === doc.lockfileSha256 ||
+        !doc.reviewedRegistryArchives)) ||
     !Number.isFinite(issued) ||
     !Number.isFinite(expiry) ||
     new Date(issued).toISOString() !== doc.issuedAt ||
@@ -119,12 +124,50 @@ export function parseStageAReviewedDependencyPolicy(text, now = Date.now()) {
     ),
     repository: doc.repository,
     lockfileSha256: doc.lockfileSha256,
+    nextLockfileSha256: doc.nextLockfileSha256,
     reviewedRegistryArchives: Object.freeze({
       ...(doc.reviewedRegistryArchives ?? {})
     }),
     sha256: createHash('sha256').update(text, 'utf8').digest('hex'),
     invalid: false
   });
+}
+
+// A protected policy may name one exact successor lock identity. Its full
+// archive graph must be reverified, the predecessor cannot be restored, and
+// the existing review expiry and reasons are unchanged.
+function matchesReviewedLockIdentity({
+  parsed,
+  currentLockfileSha256,
+  baseLockfileSha256,
+  verifiedArtifactSha512ByLocation
+}) {
+  if (
+    currentLockfileSha256 === parsed.lockfileSha256 &&
+    baseLockfileSha256 === parsed.lockfileSha256
+  )
+    return true;
+  if (
+    !parsed.nextLockfileSha256 ||
+    currentLockfileSha256 !== parsed.nextLockfileSha256 ||
+    ![parsed.lockfileSha256, parsed.nextLockfileSha256].includes(
+      baseLockfileSha256
+    )
+  )
+    return false;
+  const approved = parsed.reviewedRegistryArchives;
+  const verified = verifiedArtifactSha512ByLocation;
+  return Boolean(
+    approved &&
+    verified &&
+    typeof verified === 'object' &&
+    !Array.isArray(verified) &&
+    Object.keys(approved).length > 0 &&
+    Object.keys(approved).length === Object.keys(verified).length &&
+    Object.entries(approved).every(
+      ([location, digest]) => verified[location] === digest
+    )
+  );
 }
 
 /**
@@ -159,8 +202,12 @@ export function applyStageAReviewedDependencyPolicy({
   if (!parsed || parsed.entries.length === 0) return empty([]);
   if (
     parsed.repository !== repository ||
-    parsed.lockfileSha256 !== currentLockfileSha256 ||
-    parsed.lockfileSha256 !== baseLockfileSha256 ||
+    !matchesReviewedLockIdentity({
+      parsed,
+      currentLockfileSha256,
+      baseLockfileSha256,
+      verifiedArtifactSha512ByLocation
+    }) ||
     changedArtifactCount !== 0
   )
     return empty(['reviewed-dependency-lock-or-identity-mismatch']);
@@ -271,8 +318,12 @@ export function verifyStageAOperatorReviewedRegistryGraph({
     !parsed ||
     parsed.invalid ||
     parsed.repository !== repository ||
-    parsed.lockfileSha256 !== currentLockfileSha256 ||
-    parsed.lockfileSha256 !== baseLockfileSha256 ||
+    !matchesReviewedLockIdentity({
+      parsed,
+      currentLockfileSha256,
+      baseLockfileSha256,
+      verifiedArtifactSha512ByLocation
+    }) ||
     changedArtifactCount !== 0 ||
     !verifiedArtifactSha512ByLocation ||
     typeof verifiedArtifactSha512ByLocation !== 'object' ||

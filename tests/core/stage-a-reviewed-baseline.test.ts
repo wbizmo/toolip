@@ -185,3 +185,55 @@ describe('protected-base dependency review', () => {
     ).toBe(false);
   });
 });
+
+describe('exact reviewed lockfile successor', () => {
+  const next = 'd'.repeat(64);
+  const archives = { [location]: sha512, 'node_modules/clean': 'c'.repeat(128) };
+  const parsed = parseStageAReviewedDependencyPolicy(
+    JSON.stringify({
+      ...policy,
+      nextLockfileSha256: next,
+      reviewedRegistryArchives: archives
+    }),
+    now
+  );
+  const input = {
+    parsed,
+    repository,
+    currentLockfileSha256: next,
+    baseLockfileSha256: lockSha,
+    changedArtifactCount: 0,
+    reasons: [reason],
+    verifiedArtifactSha512ByLocation: archives,
+    verifiedBinaryFilesByLocation: { [location]: 1 }
+  };
+
+  it('accepts only the exact reviewed successor with the full verified archive set', () => {
+    expect(parsed.invalid).toBe(false);
+    expect(applyStageAReviewedDependencyPolicy(input).remainingReasons).toEqual([]);
+    expect(verifyStageAOperatorReviewedRegistryGraph(input)?.artifactCount).toBe(2);
+    expect(
+      applyStageAReviewedDependencyPolicy({ ...input, baseLockfileSha256: next })
+        .remainingReasons
+    ).toEqual([]);
+  });
+
+  it.each([
+    { currentLockfileSha256: 'e'.repeat(64) },
+    { baseLockfileSha256: 'e'.repeat(64) },
+    { baseLockfileSha256: next, currentLockfileSha256: lockSha },
+    { changedArtifactCount: 1 },
+    { verifiedArtifactSha512ByLocation: { [location]: sha512 } },
+    { verifiedArtifactSha512ByLocation: { ...archives, 'node_modules/clean': 'e'.repeat(128) } }
+  ])('fails closed on unapproved identity or archive changes', (changed) => {
+    const candidate = { ...input, ...changed };
+    expect(applyStageAReviewedDependencyPolicy(candidate).remainingReasons).toContain(reason);
+    expect(verifyStageAOperatorReviewedRegistryGraph(candidate)).toBeUndefined();
+  });
+
+  it('does not allow a successor without a complete reviewed graph', () => {
+    expect(parseStageAReviewedDependencyPolicy(
+      JSON.stringify({ ...policy, nextLockfileSha256: next }), now
+    ).invalid).toBe(true);
+  });
+});

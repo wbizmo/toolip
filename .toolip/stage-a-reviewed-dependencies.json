@@ -4,6 +4,7 @@
   "issuedAt": "2026-12-12T05:09:53.000Z",
   "expiresAt": "2026-12-19T05:09:53.000Z",
   "lockfileSha256": "ce7060feb3cc2b30e7cca95246834ef1602079c36c1f73e3fc0fdd035fb46b6d",
+  "nextLockfileSha256": "8a80f78c3b97da88cc3ea0e7f05a9c0f3619fc9782f70e1e3fb87d81285c1681",
   "entries": [
     {
       "reason": "artifact-binary-content-uninspected:node_modules/@biomejs/cli-android-arm64",
