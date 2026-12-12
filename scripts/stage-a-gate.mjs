@@ -684,7 +684,7 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       methods: ['execFileSync', 'execFileSync', 'execFileSync']
     },
     'scripts/build-release-platform.mjs': {
-      blob: '365e0749b7255e23d40887004cb987a7ed215e6c',
+      blob: '9c9b2888e5103b88ae7eae82d58f1c2b5a05de16',
       methods: ['execFileSync', 'execFileSync']
     },
     'scripts/soak-analysis.ts': {
@@ -704,8 +704,8 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       methods: ['spawnSync']
     },
     'tests/release-artifacts.test.mjs': {
-      blob: '9a2169d8e817cd36fd713a6267d00b9798dcfc7f',
-      methods: ['execFileSync', 'execFileSync']
+      blob: 'bf709ec5654a0c9b7c7acf731aff426563ab3e94',
+      methods: ['execFileSync', 'execFileSync', 'execFileSync']
     }
   };
   if (Object.hasOwn(releaseProcessProfiles, sourcePath)) {

@@ -166,17 +166,24 @@ test('failed manifest creation leaves no rejected manifest and preserves an exis
 
 test(
   'Windows runner verifies the official Node.js signature without building or publishing',
-  { skip: process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true', timeout: 180_000 },
+  {
+    skip: process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true',
+    timeout: 180_000
+  },
   () => {
     const builder = fileURLToPath(
       new URL('../scripts/build-release-platform.mjs', import.meta.url)
     );
-    const output = execFileSync(process.execPath, [builder, '--verify-upstream-only'], {
-      encoding: 'utf8',
-      shell: false,
-      windowsHide: true,
-      timeout: 150_000
-    });
+    const output = execFileSync(
+      process.execPath,
+      [builder, '--verify-upstream-only'],
+      {
+        encoding: 'utf8',
+        shell: false,
+        windowsHide: true,
+        timeout: 150_000
+      }
+    );
     assert.match(output, /Verified official Node.js checksum signature/);
   }
 );
