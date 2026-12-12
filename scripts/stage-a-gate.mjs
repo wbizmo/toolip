@@ -684,7 +684,7 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       methods: ['execFileSync', 'execFileSync', 'execFileSync']
     },
     'scripts/build-release-platform.mjs': {
-      blob: '2beeb81ab14c99bc350cf5866b8060a7503d2740',
+      blob: '9c9b2888e5103b88ae7eae82d58f1c2b5a05de16',
       methods: ['execFileSync', 'execFileSync']
     },
     'scripts/soak-analysis.ts': {
@@ -696,7 +696,7 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       methods: ['spawnSync']
     },
     'tests/regressions/release-isolation.test.ts': {
-      blob: '18aa4fdc2c6ef790c6665ac98ba684bf85b32879',
+      blob: '93dad77ecb49ffa4d6e35e8080d3738d7c1e752e',
       methods: ['spawnSync', 'spawnSync']
     },
     'tests/regressions/runtime-guard-e2e.test.ts': {
@@ -704,8 +704,8 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       methods: ['spawnSync']
     },
     'tests/release-artifacts.test.mjs': {
-      blob: 'cae18b41c697a73f8202e2648370143821b58cb4',
-      methods: ['execFileSync']
+      blob: 'bf709ec5654a0c9b7c7acf731aff426563ab3e94',
+      methods: ['execFileSync', 'execFileSync', 'execFileSync']
     }
   };
   if (Object.hasOwn(releaseProcessProfiles, sourcePath)) {
