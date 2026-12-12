@@ -8,6 +8,7 @@ export type PackageHealth = {
   name: string;
   latestVersion: string | null;
   installedVersion: string;
+  declaredVersion?: string;
   outdated: boolean;
   deprecated: boolean;
   maintainers: number;

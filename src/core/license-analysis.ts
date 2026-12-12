@@ -1,3 +1,4 @@
+import { mapConcurrent } from '../application/concurrency.js';
 import type { Finding } from '../contracts/finding.js';
 import { DepsDevClient } from '../providers/depsdev/client.js';
 import { readNpmDependencyInventory } from './dependencies/inventory.js';
@@ -33,14 +34,17 @@ export async function analyzeLicenses(
   const inventory = await readNpmDependencyInventory(root);
   const directDependencies = inventory.filter((dependency) => dependency.direct);
 
-  const entries = await Promise.all(
-    directDependencies.map(async (dependency): Promise<LicenseEntry> => {
+  const lookups = new Map<string, ReturnType<LicenseMetadataProvider['getVersion']>>();
+  const entries = await mapConcurrent(directDependencies, 4, async (dependency): Promise<LicenseEntry> => {
       try {
-        const metadata = await provider.getVersion(
-          dependency.name,
-          dependency.version,
-          signal
-        );
+        signal?.throwIfAborted();
+        const key = JSON.stringify([dependency.name, dependency.version]);
+        let lookup = lookups.get(key);
+        if (!lookup) {
+          lookup = provider.getVersion(dependency.name, dependency.version, signal);
+          lookups.set(key, lookup);
+        }
+        const metadata = await lookup;
         const licenses = (metadata.licenses ?? [])
           .map((license) => license.trim())
           .filter(Boolean);
@@ -62,8 +66,7 @@ export async function analyzeLicenses(
           metadataError: errorMessage(error)
         };
       }
-    })
-  );
+    });
 
   entries.sort((a, b) => a.name.localeCompare(b.name));
 
