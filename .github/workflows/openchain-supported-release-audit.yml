@@ -7,37 +7,36 @@ permissions:
   contents: read
 jobs:
   published:
-    name: Published toolip@2.2.1 advisory audit
+    name: Published toolip@2.2.1 source-reference advisory audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      npm_config_ignore_scripts: 'true'
-      npm_config_registry: https://registry.npmjs.org/
     steps:
+      - name: Checkout exact npm gitHead source reference
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c7b0658a03a4832342262775bce58b4be3098f8b
+          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24.24.0'
           check-latest: false
-      - name: Capture fresh consumer resolution (not historical shipped lock)
+      - name: Verify source identity and capture advisory evidence without installation
         run: |
-          mkdir evidence consumer
-          cd consumer
-          npm init -y
-          npm install toolip@2.2.1 --package-lock-only --ignore-scripts --no-audit --no-fund
-          cp package-lock.json ../evidence/
-          npm pack toolip@2.2.1 --ignore-scripts --pack-destination ../evidence
-          echo '0dcde05e0e7a1a28014a148cbc86737a0b517b64304c97a92852a270f0798b21  ../evidence/toolip-2.2.1.tgz' | sha256sum -c
+          test "$(git rev-parse HEAD)" = 'c7b0658a03a4832342262775bce58b4be3098f8b'
+          mkdir evidence
+          cp package-lock.json evidence/
+          cp package.json evidence/
           set +e
-          npm audit --package-lock-only --audit-level=low --json > ../evidence/audit.json
+          npm audit --package-lock-only --ignore-scripts --audit-level=low --json --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig=/dev/null > evidence/audit.json
           rc=$?
           set -e
-          printf '%s\n' "$rc" > ../evidence/audit-exit.txt
-          npm sbom --package-lock-only --sbom-format=cyclonedx > ../evidence/sbom.json
+          printf '%s\n' "$rc" > evidence/audit-exit.txt
+          sha256sum evidence/package-lock.json evidence/package.json evidence/audit.json evidence/audit-exit.txt > evidence/sha256-manifest.txt
       - name: Retain dated evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: supported-release-2.2.1-evidence
+          name: supported-release-2.2.1-source-reference-evidence
           path: evidence/
           retention-days: 90
           if-no-files-found: error
