@@ -26,8 +26,9 @@ jobs:
           mkdir evidence
           cp package-lock.json evidence/
           cp package.json evidence/
+          : > "$RUNNER_TEMP/toolip-audit-global.npmrc"
           set +e
-          npm audit --package-lock-only --ignore-scripts --audit-level=low --json --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig=/dev/null > evidence/audit.json
+          npm audit --package-lock-only --ignore-scripts --audit-level=low --json --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig="$RUNNER_TEMP/toolip-audit-global.npmrc" > evidence/audit.json
           rc=$?
           set -e
           printf '%s\n' "$rc" > evidence/audit-exit.txt
