@@ -28,7 +28,7 @@ For structured output use `-o report.json`; put outputs outside a target
 when using immutable evidence capture. For finding gates add `--fail-on high`.
 See ANALYSIS-STATUS.md for exit codes.
 
-## Candidate smoke evidence
+## Validation examples
 
 2026-12-02, Linux x64, Node 24.22.3. A locally packed candidate was installed
 into an empty temporary directory using npm install --ignore-scripts. Eight

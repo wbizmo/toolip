@@ -1,5 +1,9 @@
 # GitHub Action
 
+<img src="assets/toolip-logo.png" alt="Toolip" width="96">
+
+Run a policy check in GitHub Actions with `wbizmo/toolip@v3.2.1`. See the [quick start](../README.md#github-actions) for a complete minimal workflow and [Marketplace publishing](MARKETPLACE.md) for release setup.
+
 The composite action in `action.yml` runs `toolip policy check`, writes a
 redacted SARIF 2.1.0 file, and returns the policy command's exit status. It
 installs the action revision's locked dependencies with lifecycle scripts

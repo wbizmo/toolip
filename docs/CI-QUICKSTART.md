@@ -1,9 +1,8 @@
-# CI integration quickstart (development candidate)
+# CI quickstart
 
 The GitHub Action and protected external CI templates reuse the Toolip policy
 engine. No Toolip account or centrally supplied provider API key is required.
-Install the reviewed immutable revision or verified release artifact. The
-candidate templates are not proof of marketplace or provider-hosted acceptance.
+Install the reviewed immutable revision or verified release artifact. Use the provider-specific templates as starting points.
 
 - GitHub: integrations/github/security.yml is a read-only starting recipe
   for a trusted workflow. Replace the Toolip SHA only with a reviewed immutable

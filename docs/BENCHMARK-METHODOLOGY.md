@@ -131,3 +131,7 @@ Fixture provenance and raw logs are in [the campaign directory](benchmarks/batch
 Time to first finding remains unavailable for aggregate scorecards. Host memory
 is not the process or container limit. The incremental polyglot digest labels
 the initial fixture. No universal performance target is approved by these data.
+
+## Bounded high-file-count stress
+
+The 2M, 5M and 10M file-count checkpoints use sequential 100,000-file shards. Every generated path and size is verified through the production file walker; deterministic one-in-500 samples are read, hashed and checked with local AST, secret and configuration rules. Planted AST cases are included in the sample. Record cumulative elapsed time, exact counts, sample findings and process peak RSS. Do not compare these timings directly with a full scorecard or claim complete security coverage. [Results](BENCHMARKS.md#scale-results--december-12-2026).

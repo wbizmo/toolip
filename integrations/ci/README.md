@@ -1,6 +1,4 @@
-# Shared CI policy adapter (candidate)
-
-Refs #71 and #72. This component is a candidate, not an accepted provider integration.
+# Shared CI policy adapter
 
 The adapter uses the existing Toolip `policy check` CLI and its sanitized SARIF output. No package installation or target script execution is performed by the adapter. Provision the exact verified Toolip artifact and this adapter from an operator-controlled immutable revision before inspecting a target checkout. Use a read-only, isolated Linux runner without credentials, outbound networking or untrusted jobs; `--offline` is not an operating-system firewall. The runner's OS, Node binary, adapter directory, CLI directory, and artifact parent directory must be trusted. Do not allow a target-controlled pipeline to modify them or execute the adapter with a target-controlled Node environment. The checkout must be an immutable snapshot of the intended commit, including its repository policy file. This adapter does not establish commit or policy trust by itself.
 

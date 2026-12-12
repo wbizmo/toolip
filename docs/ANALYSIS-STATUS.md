@@ -4,7 +4,7 @@ Toolip never reports "clean" for work it did not complete. Every analysis ends i
 
 | State      | Meaning                                                                                                                            |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `complete` | Every eligible input was examined. A clean result is a real all-clear.                                                             |
+| `complete` | Every eligible input was examined. A clean result means the executed checks found no issues.                                                             |
 | `partial`  | Some eligible inputs were skipped, failed, cancelled or timed out. Findings are real; absence of findings is **not** an all-clear. |
 | `failed`   | The analyzer failed or timed out, or nothing eligible could be examined.                                                           |
 

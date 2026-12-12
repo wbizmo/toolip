@@ -53,3 +53,7 @@ symlink/cancellation cases. Graph layouts include pnpm 9, Yarn classic, Poetry,
 Go vendor declarations, Maven export and Composer chains. Go source/checksum
 evidence and 250k Java/Composer limits are explicitly incomplete. Archived fixture provenance, original fixture hashes and results are documented in
 [the campaign directory](benchmarks/batch17-20261206/README.md).
+
+## Bounded 2M, 5M and 10M fixtures
+
+Sequential disjoint shards of 100,000 regular TypeScript files; two planted AST cases per shard, every 500th file sampled. The walker verifies all paths and sizes, sampled reads verify bytes and SHA-256, and local source rules check each sampled file. Each completed shard is removed before the next. Checkpoints record cumulative counts and elapsed time. See [results](BENCHMARKS.md) for raw data and the distinct full-scorecard workload.

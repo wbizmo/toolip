@@ -1,4 +1,4 @@
-# Developer-owned notification adapters (candidate)
+# Notifications
 
 The notify send command accepts a small operator-authored event JSON and
 an external owner-only configuration. Without --send it validates locally.

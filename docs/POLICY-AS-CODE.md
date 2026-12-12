@@ -1,4 +1,4 @@
-# Policy as code (experimental)
+# Policy as code
 
 Toolip accepts a version 1 JSON or YAML policy at `.toolip/policy.yaml`. The
 parser rejects duplicate YAML keys, unknown fields, unsupported versions,
