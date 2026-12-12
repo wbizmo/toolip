@@ -23,21 +23,28 @@ const platforms = new Set([
   'win32-x64'
 ]);
 const platform = process.platform + '-' + process.arch;
-if (!platforms.has(platform) || process.versions.node !== runtimeVersion)
+const verifyOnly =
+  process.argv.length === 3 && process.argv[2] === '--verify-upstream-only';
+if (process.argv.length !== 2 && !verifyOnly)
+  throw new Error('Unexpected release builder argument.');
+if (
+  !platforms.has(platform) ||
+  (!verifyOnly && process.versions.node !== runtimeVersion)
+)
   throw new Error(
     'Expected a supported native builder and exact patched Node.js runtime.'
   );
 const pkg = JSON.parse(await readFile('package.json', 'utf8'));
 if (!/^\d+\.\d+\.\d+$/u.test(pkg.version)) throw new Error('Invalid version');
 const out = path.resolve('release-assets');
-await mkdir(out, { recursive: true });
+if (!verifyOnly) await mkdir(out, { recursive: true });
 const work = await mkdtemp(path.join(os.tmpdir(), 'toolip-release-runtime-'));
 const command = (file, args, gpgPath = 'gpg') => {
   if (!['git', 'curl', 'gpg', 'tar'].includes(file))
     throw new Error('Unexpected release builder executable');
   execFileSync(file === 'gpg' ? gpgPath : file, args, {
     stdio: 'inherit',
-    timeout: 300000,
+    timeout: verifyOnly ? 60_000 : 300_000,
     shell: false,
     windowsHide: true
   });
@@ -116,7 +123,9 @@ try {
     '55afc97b126f104b8d265b4501f0b945230a33f0'
   ]);
   const base = 'https://nodejs.org/dist/v' + runtimeVersion + '/';
-  for (const name of ['SHASUMS256.txt', 'SHASUMS256.txt.sig', archive]) {
+  const downloads = ['SHASUMS256.txt', 'SHASUMS256.txt.sig'];
+  if (!verifyOnly) downloads.push(archive);
+  for (const name of downloads) {
     command('curl', [
       '--fail',
       '--silent',
@@ -124,7 +133,7 @@ try {
       '--proto',
       '=https',
       '--max-time',
-      '240',
+      verifyOnly ? '45' : '240',
       '--output',
       path.join(work, name),
       base + name
@@ -149,73 +158,77 @@ try {
     ],
     gpg.executable
   );
-  const matches = (await readFile(path.join(work, 'SHASUMS256.txt'), 'utf8'))
-    .split(/\r?\n/u)
-    .map((line) => /^([a-f0-9]{64}) {2}([^ ]+)$/u.exec(line))
-    .filter((match) => match?.[2] === archive);
-  if (
-    matches.length !== 1 ||
-    (await hash(path.join(work, archive))) !== matches[0][1]
-  )
-    throw new Error('Official runtime archive checksum mismatch');
-  command('tar', ['-xf', path.join(work, archive), '-C', work]);
-  const runtime = path.join(work, folder, win ? 'node.exe' : 'bin/node');
-  if (!win)
-    await copyFile(
-      path.join(work, folder, 'LICENSE'),
-      path.join(work, folder, 'bin', 'LICENSE')
-    );
-  const bundle = path.join(work, 'bundle');
-  await createRuntimeBundle({
-    root: process.cwd(),
-    runtime,
-    expectedSha256: await hash(runtime),
-    output: bundle
-  });
-  const binary = path.join(bundle, 'runtime', win ? 'node.exe' : 'node');
-  const cli = path.join(bundle, 'app', 'dist', 'src', 'index.js');
-  for (const arg of ['self-test', '--version']) {
-    execFileSync(binary, [cli, arg], {
-      stdio: 'inherit',
-      timeout: 30_000,
-      shell: false,
-      windowsHide: true
-    });
-  }
-  const destination = path.join(
-    out,
-    'toolip-' + pkg.version + '-' + platform + (win ? '.zip' : '.tar.gz')
-  );
-  if (win) {
-    command('tar', [
-      '-a',
-      '-cf',
-      destination,
-      '-C',
-      bundle,
-      'app',
-      'runtime',
-      'toolip.cmd',
-      'manifest.json'
-    ]);
+  if (verifyOnly) {
+    console.log('Verified official Node.js checksum signature.');
   } else {
-    // Use entry names without a leading ./, as required by the verified installer.
-    command('tar', [
-      '-czf',
-      destination,
-      '-C',
-      bundle,
-      'app',
-      'runtime',
-      'toolip',
-      'manifest.json'
-    ]);
+    const matches = (await readFile(path.join(work, 'SHASUMS256.txt'), 'utf8'))
+      .split(/\r?\n/u)
+      .map((line) => /^([a-f0-9]{64}) {2}([^ ]+)$/u.exec(line))
+      .filter((match) => match?.[2] === archive);
+    if (
+      matches.length !== 1 ||
+      (await hash(path.join(work, archive))) !== matches[0][1]
+    )
+      throw new Error('Official runtime archive checksum mismatch');
+    command('tar', ['-xf', path.join(work, archive), '-C', work]);
+    const runtime = path.join(work, folder, win ? 'node.exe' : 'bin/node');
+    if (!win)
+      await copyFile(
+        path.join(work, folder, 'LICENSE'),
+        path.join(work, folder, 'bin', 'LICENSE')
+      );
+    const bundle = path.join(work, 'bundle');
+    await createRuntimeBundle({
+      root: process.cwd(),
+      runtime,
+      expectedSha256: await hash(runtime),
+      output: bundle
+    });
+    const binary = path.join(bundle, 'runtime', win ? 'node.exe' : 'node');
+    const cli = path.join(bundle, 'app', 'dist', 'src', 'index.js');
+    for (const arg of ['self-test', '--version']) {
+      execFileSync(binary, [cli, arg], {
+        stdio: 'inherit',
+        timeout: 30_000,
+        shell: false,
+        windowsHide: true
+      });
+    }
+    const destination = path.join(
+      out,
+      'toolip-' + pkg.version + '-' + platform + (win ? '.zip' : '.tar.gz')
+    );
+    if (win) {
+      command('tar', [
+        '-a',
+        '-cf',
+        destination,
+        '-C',
+        bundle,
+        'app',
+        'runtime',
+        'toolip.cmd',
+        'manifest.json'
+      ]);
+    } else {
+      // Use entry names without a leading ./, as required by the verified installer.
+      command('tar', [
+        '-czf',
+        destination,
+        '-C',
+        bundle,
+        'app',
+        'runtime',
+        'toolip',
+        'manifest.json'
+      ]);
+    }
+    if ((await stat(destination)).size <= 0)
+      throw new Error('Empty release archive');
+    console.log(
+      'Verified upstream runtime and built ' + path.basename(destination)
+    );
   }
-  if ((await stat(destination)).size <= 0)
-    throw new Error('Empty release archive');
-  console.log(
-    'Verified upstream runtime and built ' + path.basename(destination)
-  );
 } finally {
   await rm(work, { recursive: true, force: true });
 }
