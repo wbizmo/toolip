@@ -96,3 +96,23 @@ describe('protected Stage A npm configuration coverage', () => {
   });
 
 });
+
+describe('exact reviewed release and regression process boundaries', () => {
+  it.each([
+    'scripts/build-release-platform.mjs',
+    'scripts/soak-analysis.ts',
+    'tests/regressions/node-floor-script.test.ts',
+    'tests/regressions/release-isolation.test.ts',
+    'tests/regressions/runtime-guard-e2e.test.ts',
+    'tests/release-artifacts.test.mjs'
+  ])('requires the exact reviewed executable bytes for %s', (sourcePath) => {
+    const source = readFileSync(sourcePath, 'utf8');
+    const reason = 'unresolved-child-process-execution:' + sourcePath;
+    const exact: string[] = [];
+    scanText(sourcePath, source, exact);
+    expect(exact).not.toContain(reason);
+    const altered: string[] = [];
+    scanText(sourcePath, source + '\n// changed reviewed bytes\n', altered);
+    expect(altered).toContain(reason);
+  });
+});
