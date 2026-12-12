@@ -26,7 +26,7 @@ const RELEASE = new Set(['publish.yml', 'github-release.yml']);
 const SHA = /^[0-9a-f]{40}$/u;
 const WRITE_ALLOWED = {
   'publish.yml': new Set(['id-token']),
-  'github-release.yml': new Set(['contents']),
+  'github-release.yml': new Set(['contents', 'id-token', 'attestations']),
   'codeql.yml': new Set(['security-events'])
 };
 const STAGE_B = new Set(['ci.yml', 'pr-quality.yml', 'codeql.yml']);

@@ -54,7 +54,7 @@ describe('release isolation policy (regression for Batch 00)', () => {
       step.uses.startsWith('actions/setup-node@')
     );
     expect(trustedRuntime.with).toMatchObject({
-      'node-version': '24.22.1',
+      'node-version': '24.24.0',
       'check-latest': false
     });
   });
@@ -286,7 +286,7 @@ describe('release isolation policy (regression for Batch 00)', () => {
     const stageA = workflows['stage-a.yml'];
     if (!stageA) throw new Error('Stage A workflow fixture is missing');
     workflows['stage-a.yml'] = stageA.replace(
-      "node-version: '24.22.1'",
+      "node-version: '24.24.0'",
       "node-version: '24'"
     );
 

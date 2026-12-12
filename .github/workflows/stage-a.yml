@@ -30,13 +30,13 @@ jobs:
       - name: Set up supported trusted scanner runtime
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '24.22.1'
+          node-version: '24.24.0'
           check-latest: false
       - name: Enforce supported, patched scanner runtime
         run: node scripts/verify-node.mjs
       - name: Verify protected scanner source digest before dependency setup
         env:
-          TOOLIP_STAGE_A_SHA256: 126b9b6f1ebc208b63f1fa946eaa85859e4e23930b9ae40191675ed8e0e5110c
+          TOOLIP_STAGE_A_SHA256: bb7b208a6c73a82fb33f2db01d493055c1d15f9f02103f5c88ac97a52b2429e9
         run: node scripts/verify-stage-a-scanner.mjs
       - name: Install protected scanner dependencies without scripts
         env:
@@ -88,7 +88,7 @@ jobs:
       - name: Verify trusted scanner digest and fetch/scan exact PR Git objects
         id: gate
         env:
-          TOOLIP_STAGE_A_SHA256: 126b9b6f1ebc208b63f1fa946eaa85859e4e23930b9ae40191675ed8e0e5110c
+          TOOLIP_STAGE_A_SHA256: bb7b208a6c73a82fb33f2db01d493055c1d15f9f02103f5c88ac97a52b2429e9
           TOOLIP_STAGE_A_PUBLIC_SCOPES: '@babel,@bcoe,@biomejs,@cyclonedx,@esbuild,@gar,@hono,@isaacs,@jridgewell,@modelcontextprotocol,@nodelib,@npmcli,@oxc-project,@rolldown,@sigstore,@tufjs,@types,@vitest'
           TOOLIP_STAGE_A_CARGO_SHA256_POLICY: ${{ vars.TOOLIP_STAGE_A_CARGO_SHA256_POLICY }}
           GITHUB_TOKEN: ${{ github.token }}
@@ -167,7 +167,7 @@ jobs:
               throw new Error('Stage A approval withheld: PR closed or changed during scan');
       - name: Write immutable Stage A run metadata
         env:
-          TOOLIP_STAGE_A_SHA256: 126b9b6f1ebc208b63f1fa946eaa85859e4e23930b9ae40191675ed8e0e5110c
+          TOOLIP_STAGE_A_SHA256: bb7b208a6c73a82fb33f2db01d493055c1d15f9f02103f5c88ac97a52b2429e9
         run: node scripts/write-stage-a-artifact.mjs
       - name: Publish Stage A approval metadata for gated CI
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
