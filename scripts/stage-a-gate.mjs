@@ -4219,6 +4219,41 @@ function inspectGoModuleFiles(repo, commit, tree) {
  * For F total tree entries, sorting is O(F log F), the three-way merge is O(F),
  * and peak additional space is O(F). No hash-table collision path is involved.
  */
+// A release version assignment is metadata only when every other byte of the
+// inherited build input matches and both values match the root manifests.
+export function isVersionOnlyJetBrainsReleaseInput(
+  before,
+  after,
+  baseManifest,
+  headManifest
+) {
+  if (
+    [before, after, baseManifest, headManifest].some(
+      (value) => typeof value !== 'string' || Buffer.byteLength(value) > 65536
+    )
+  )
+    return false;
+  try {
+    const oldPackage = JSON.parse(baseManifest);
+    const newPackage = JSON.parse(headManifest);
+    if (oldPackage.name !== 'toolip' || newPackage.name !== 'toolip')
+      return false;
+    const pattern = /^version = "(\d+\.\d+\.\d+)"$/gmu;
+    const oldMatches = [...before.matchAll(pattern)];
+    const newMatches = [...after.matchAll(pattern)];
+    return (
+      oldMatches.length === 1 &&
+      newMatches.length === 1 &&
+      oldMatches[0][1] === oldPackage.version &&
+      newMatches[0][1] === newPackage.version &&
+      before.replace(pattern, 'version = "<release>"') ===
+        after.replace(pattern, 'version = "<release>"')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function inspectDependencyChanges(repo, baseSha, headSha, mergeSha) {
   const reasons = [];
   const baseTree = parseTree(
@@ -4290,10 +4325,25 @@ export function inspectDependencyChanges(repo, baseSha, headSha, mergeSha) {
     /(?:^|\/)(?:go\.work|go\.work\.sum|vendor\/modules\.txt|\.cargo\/config(?:\.toml)?|uv\.(?:lock|toml)|pdm\.(?:lock|toml)|pixi\.(?:lock|toml)|conda-lock\.ya?ml|environment\.ya?ml|deno\.(?:jsonc?|lock)|poetry\.lock|Pipfile(?:\.lock)?|pyproject\.toml|setup\.(?:py|cfg)|requirements(?:-[^/]+)?\.(?:txt|in)|constraints(?:-[^/]+)?\.txt|Gemfile(?:\.lock)?|[^/]+\.gemspec|\.bundle\/config|composer\.json|composer\.lock|pom\.xml|\.mvn\/(?:extensions\.xml|maven\.config|wrapper\/maven-wrapper\.properties)|gradle\.lockfile|gradle\.properties|libs\.versions\.toml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?)$/iu;
   const unsupportedAdditionalEcosystemInputPath =
     /(?:^|\/)(?:Package\.resolved|Package\.swift|Podfile(?:\.lock)?|Cartfile(?:\.resolved)?|pubspec\.(?:yaml|lock)|mix\.(?:exs|lock)|packages\.(?:lock\.json|config)|project\.assets\.json|NuGet\.Config|Directory\.(?:Packages|Build)\.(?:props|targets)|global\.json|[^/]+\.(?:csproj|fsproj|vbproj|sln|slnx))$/iu;
-  const unsupportedEcosystemInputs = changedInputPaths.some(
-    (name) =>
-      !isDependencyFixturePath(name) && unsupportedEcosystemInputPath.test(name)
-  );
+  const unsupportedEcosystemInputs = changedInputPaths.some((name) => {
+    if (isDependencyFixturePath(name) || !unsupportedEcosystemInputPath.test(name))
+      return false;
+    if (name !== 'integrations/jetbrains/build.gradle.kts') return true;
+    try {
+      const before = readCommitBlob(repo, baseSha, name);
+      const baseManifest = readCommitBlob(repo, baseSha, 'package.json');
+      return ![headSha, mergeSha ?? headSha].every((sha) =>
+        isVersionOnlyJetBrainsReleaseInput(
+          before,
+          readCommitBlob(repo, sha, name),
+          baseManifest,
+          readCommitBlob(repo, sha, 'package.json')
+        )
+      );
+    } catch {
+      return true;
+    }
+  });
   const unsupportedAdditionalEcosystemInputs = changedInputPaths.some(
     (name) =>
       !isDependencyFixturePath(name) &&
