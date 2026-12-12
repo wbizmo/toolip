@@ -1,5 +1,13 @@
 import { constants } from 'node:fs';
-import { lstat, open, readdir, link, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import {
+  lstat,
+  open,
+  readdir,
+  link,
+  mkdtemp,
+  rm,
+  writeFile
+} from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -91,7 +99,9 @@ async function verifyManifestAssets(root, identity, manifest, expectManifest) {
   }
   const entries = await readdir(root);
   const names = new Set(expected);
-  const entriesToVerify = expectManifest ? entries : entries.filter((entry) => entry !== manifestName);
+  const entriesToVerify = expectManifest
+    ? entries
+    : entries.filter((entry) => entry !== manifestName);
   if (expectManifest) names.add(manifestName);
   if (
     entriesToVerify.length !== names.size ||
@@ -127,11 +137,19 @@ async function verifyManifestAssets(root, identity, manifest, expectManifest) {
 }
 
 /** Verify the asset set before creating the manifest, then publish exclusively. */
-export async function writeVerifiedReleaseManifest(directory, identity, assets) {
+export async function writeVerifiedReleaseManifest(
+  directory,
+  identity,
+  assets
+) {
   const root = path.resolve(directory);
   if (!(await lstat(root)).isDirectory())
     throw new Error('Unsafe release directory.');
-  const manifest = { schema: 'toolip.dev/release-assets/v1', ...identity, assets };
+  const manifest = {
+    schema: 'toolip.dev/release-assets/v1',
+    ...identity,
+    assets
+  };
   if (!gitPattern.test(identity.source) || !gitPattern.test(identity.tree))
     throw new Error('Authenticated release identity required.');
   await verifyManifestAssets(root, identity, manifest, false);
@@ -139,7 +157,9 @@ export async function writeVerifiedReleaseManifest(directory, identity, assets) 
   const digest = createHash('sha256').update(payload).digest('hex');
   // Keep staging outside the verified asset set and on the same filesystem.
   // The hard link is exclusive: an existing manifest is never overwritten.
-  const staging = await mkdtemp(path.join(path.dirname(root), '.toolip-manifest-'));
+  const staging = await mkdtemp(
+    path.join(path.dirname(root), '.toolip-manifest-')
+  );
   try {
     const temp = path.join(staging, manifestName);
     await writeFile(temp, payload, { flag: 'wx', mode: 0o600 });

@@ -3372,9 +3372,13 @@ export async function partitionAstInputMetadata(
         });
       await new Promise<void>((resolve) => setImmediate(resolve));
       if (options.signal?.aborted)
-        throw Object.assign(new Error('AST partition cancelled'), { name: 'AbortError' });
+        throw Object.assign(new Error('AST partition cancelled'), {
+          name: 'AbortError'
+        });
       if (options.deadline !== undefined && Date.now() >= options.deadline)
-        throw Object.assign(new Error('AST partition timed out'), { name: 'TimeoutError' });
+        throw Object.assign(new Error('AST partition timed out'), {
+          name: 'TimeoutError'
+        });
     }
     totalBytes += Buffer.byteLength(input.content);
     if (totalBytes > MAX_COMPONENT_PLANNING_BYTES)
@@ -3410,9 +3414,13 @@ export async function partitionIndependentAstInputs(
     if (index % 1024 === 0) {
       await new Promise<void>((resolve) => setImmediate(resolve));
       if (options.signal?.aborted)
-        throw Object.assign(new Error('AST partition cancelled'), { name: 'AbortError' });
+        throw Object.assign(new Error('AST partition cancelled'), {
+          name: 'AbortError'
+        });
       if (options.deadline !== undefined && Date.now() >= options.deadline)
-        throw Object.assign(new Error('AST partition timed out'), { name: 'TimeoutError' });
+        throw Object.assign(new Error('AST partition timed out'), {
+          name: 'TimeoutError'
+        });
     }
     const key =
       input.content.length <= 4096
@@ -3460,7 +3468,9 @@ function hasUnresolvedModuleLoad(sourceFile: ts.SourceFile): boolean {
       )
         return true;
     }
-    ts.forEachChild(node, (child) => { pending.push(child); });
+    ts.forEachChild(node, (child) => {
+      pending.push(child);
+    });
   }
   return false;
 }

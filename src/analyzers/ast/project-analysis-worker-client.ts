@@ -200,7 +200,9 @@ async function largeIndependentBatches(
       throw abortError('AST independent project analysis was cancelled.');
     const milliseconds = deadline - Date.now();
     if (milliseconds <= 0)
-      throw timeoutError('AST independent project analysis exceeded its time budget.');
+      throw timeoutError(
+        'AST independent project analysis exceeded its time budget.'
+      );
     return milliseconds;
   };
   const { partitionAstInputMetadata } = await import('./source-analysis.js');
@@ -209,7 +211,9 @@ async function largeIndependentBatches(
     deadline
   });
   if (!batches)
-    throw new Error('AST project planning input budget exceeded: connected or global inputs cannot be partitioned');
+    throw new Error(
+      'AST project planning input budget exceeded: connected or global inputs cannot be partitioned'
+    );
   remaining();
   return { batches, remaining };
 }
@@ -244,10 +248,12 @@ export async function orderAstComponentsWithinBudget(
       const end = Math.min(start + 2 * width, source.length);
       for (let out = start; out < end; out++) {
         if (out % chunkSize === 0) await checkpoint();
-        if (left < middle && (right >= end || compare(source[left]!, source[right]!) <= 0))
+        if (
+          left < middle &&
+          (right >= end || compare(source[left]!, source[right]!) <= 0)
+        )
           target[out] = source[left++]!;
-        else
-          target[out] = source[right++]!;
+        else target[out] = source[right++]!;
       }
     }
     [source, target] = [target, source];
@@ -265,20 +271,34 @@ export async function planAstProjectInWorker(
   if (options.signal?.aborted)
     throw abortError('AST project planning was cancelled.');
   if (inputs.length > maximumSingleAstProjectInputs) {
-    const { batches, remaining } = await largeIndependentBatches(inputs, options);
+    const { batches, remaining } = await largeIndependentBatches(
+      inputs,
+      options
+    );
     const components: string[][] = [];
     const componentDigests = new Map<string, string>();
     const dependencyDigests = new Map<string, string>();
     for (const batch of batches) {
-      const plan = await planAstProjectInWorker(batch, {
-        ...options,
-        timeoutMs: remaining()
-      }, true);
-      if (plan.projectWide || plan.components.some((component) => component.length !== 1))
-        throw new Error('AST independent component proof disagrees with worker plan');
+      const plan = await planAstProjectInWorker(
+        batch,
+        {
+          ...options,
+          timeoutMs: remaining()
+        },
+        true
+      );
+      if (
+        plan.projectWide ||
+        plan.components.some((component) => component.length !== 1)
+      )
+        throw new Error(
+          'AST independent component proof disagrees with worker plan'
+        );
       for (const component of plan.components) components.push(component);
-      for (const [key, value] of plan.componentDigests) componentDigests.set(key, value);
-      for (const [key, value] of plan.dependencyDigests) dependencyDigests.set(key, value);
+      for (const [key, value] of plan.componentDigests)
+        componentDigests.set(key, value);
+      for (const [key, value] of plan.dependencyDigests)
+        dependencyDigests.set(key, value);
     }
     const ordered = await orderAstComponentsWithinBudget(components, remaining);
     remaining();
@@ -290,12 +310,18 @@ export async function planAstProjectInWorker(
     };
   }
   if (!isMainThread) {
-    const { planAstProjectComponents, partitionIndependentAstInputs } = await import('./source-analysis.js');
-    if (requireIndependent && !await partitionIndependentAstInputs(inputs, 50_000, {
-      signal: options.signal,
-      deadline: Date.now() + (options.timeoutMs ?? 60_000)
-    }))
-      throw new Error('AST project planning input budget exceeded: connected or global inputs cannot be partitioned');
+    const { planAstProjectComponents, partitionIndependentAstInputs } =
+      await import('./source-analysis.js');
+    if (
+      requireIndependent &&
+      !(await partitionIndependentAstInputs(inputs, 50_000, {
+        signal: options.signal,
+        deadline: Date.now() + (options.timeoutMs ?? 60_000)
+      }))
+    )
+      throw new Error(
+        'AST project planning input budget exceeded: connected or global inputs cannot be partitioned'
+      );
     const plan = planAstProjectComponents(inputs);
     if (options.signal?.aborted)
       throw abortError('AST project planning was cancelled.');
@@ -480,18 +506,28 @@ export async function analyzeAstProjectInWorker(
   if (options.signal?.aborted)
     throw abortError('AST project analysis was cancelled.');
   if (inputs.length > maximumSingleAstProjectInputs) {
-    const { batches, remaining } = await largeIndependentBatches(inputs, options);
+    const { batches, remaining } = await largeIndependentBatches(
+      inputs,
+      options
+    );
     const findingsByPath = new Map<string, readonly Finding[]>();
     const componentDigests = new Map<string, string>();
     const dependencyDigests = new Map<string, string>();
     for (const batch of batches) {
-      const result = await analyzeAstProjectInWorker(batch, {
-        ...options,
-        timeoutMs: remaining()
-      }, true);
-      for (const [key, value] of result.findingsByPath) findingsByPath.set(key, value);
-      for (const [key, value] of result.componentDigests) componentDigests.set(key, value);
-      for (const [key, value] of result.dependencyDigests) dependencyDigests.set(key, value);
+      const result = await analyzeAstProjectInWorker(
+        batch,
+        {
+          ...options,
+          timeoutMs: remaining()
+        },
+        true
+      );
+      for (const [key, value] of result.findingsByPath)
+        findingsByPath.set(key, value);
+      for (const [key, value] of result.componentDigests)
+        componentDigests.set(key, value);
+      for (const [key, value] of result.dependencyDigests)
+        dependencyDigests.set(key, value);
     }
     remaining();
     if (
@@ -506,12 +542,17 @@ export async function analyzeAstProjectInWorker(
     // AnalyzerRunner already owns this analyzer's killable worker. Avoid
     // creating a nested worker that could outlive the analyzer boundary.
     if (requireIndependent) {
-      const { partitionIndependentAstInputs } = await import('./source-analysis.js');
-      if (!await partitionIndependentAstInputs(inputs, 50_000, {
-        signal: options.signal,
-        deadline: Date.now() + (options.timeoutMs ?? 60_000)
-      }))
-        throw new Error('AST project planning input budget exceeded: connected or global inputs cannot be partitioned');
+      const { partitionIndependentAstInputs } =
+        await import('./source-analysis.js');
+      if (
+        !(await partitionIndependentAstInputs(inputs, 50_000, {
+          signal: options.signal,
+          deadline: Date.now() + (options.timeoutMs ?? 60_000)
+        }))
+      )
+        throw new Error(
+          'AST project planning input budget exceeded: connected or global inputs cannot be partitioned'
+        );
     }
     const result = await analyzeInline(inputs);
     if (options.signal?.aborted)

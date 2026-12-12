@@ -52,7 +52,11 @@ describe('release isolation policy (regression for Batch 00)', () => {
       );
       expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
       for (const job of Object.values(workflow.jobs) as {
-        steps?: { uses?: string; run?: string; with?: Record<string, unknown> }[];
+        steps?: {
+          uses?: string;
+          run?: string;
+          with?: Record<string, unknown>;
+        }[];
       }[]) {
         for (const step of job.steps ?? []) {
           if (String(step.uses ?? '').startsWith('actions/setup-node@')) {
@@ -80,8 +84,12 @@ describe('release isolation policy (regression for Batch 00)', () => {
     );
     expect(privileged.length).toBeGreaterThan(0);
     for (const job of privileged) {
-      const commands = (job.steps ?? []).map((step) => step.run ?? '').join('\n');
-      expect(commands).not.toMatch(/npm\s+(?:ci|install|run\s+build|run\s+release:check)\b/u);
+      const commands = (job.steps ?? [])
+        .map((step) => step.run ?? '')
+        .join('\n');
+      expect(commands).not.toMatch(
+        /npm\s+(?:ci|install|run\s+build|run\s+release:check)\b/u
+      );
     }
   });
 

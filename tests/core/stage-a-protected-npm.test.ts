@@ -29,16 +29,27 @@ describe('protected Stage A npm configuration coverage', () => {
   });
 
   it('does not trust the same commands in a different workflow', () => {
-    expect(npmCoverageReasons(workflow, '.github/workflows/other.yml')).not.toEqual([]);
+    expect(
+      npmCoverageReasons(workflow, '.github/workflows/other.yml')
+    ).not.toEqual([]);
   });
 
   it.each([
-    ['npm_config_registry: https://registry.npmjs.org/', 'npm_config_registry: https://invalid.example/'],
+    [
+      'npm_config_registry: https://registry.npmjs.org/',
+      'npm_config_registry: https://invalid.example/'
+    ],
     ['npm ci --ignore-scripts --no-audit', 'npm ci --no-audit'],
-    [': > "$RUNNER_TEMP/toolip-empty-global.npmrc"', ': >> "$RUNNER_TEMP/toolip-empty-global.npmrc"'],
+    [
+      ': > "$RUNNER_TEMP/toolip-empty-global.npmrc"',
+      ': >> "$RUNNER_TEMP/toolip-empty-global.npmrc"'
+    ],
     ['shell: bash', 'shell: sh'],
-    ['CI: \'true\'', 'CI: \'true\'\n          PATH: /tmp'],
-    ['npm ci --ignore-scripts --no-audit', 'npm ci --ignore-scripts --no-audit --registry=https://invalid.example/']
+    ["CI: 'true'", "CI: 'true'\n          PATH: /tmp"],
+    [
+      'npm ci --ignore-scripts --no-audit',
+      'npm ci --ignore-scripts --no-audit --registry=https://invalid.example/'
+    ]
   ])('rejects a modified protected install (%s)', (before, after) => {
     expect(workflow).toContain(before);
     expect(npmCoverageReasons(workflow.replace(before, after))).not.toEqual([]);
@@ -57,7 +68,6 @@ describe('protected Stage A npm configuration coverage', () => {
     ).not.toEqual([]);
   });
 
-
   it('trusts the scanner Git fixture harness only at the exact reviewed blob', () => {
     const sourcePath = 'tests/core/stage-a-gate.test.ts';
     const source = readFileSync(sourcePath, 'utf8');
@@ -67,17 +77,18 @@ describe('protected Stage A npm configuration coverage', () => {
       'unresolved-child-process-execution:' + sourcePath
     );
 
-    const tampered = source + [
-      "import { execFileSync } from 'node:child_process';",
-      "execFileSync('echo', ['untrusted']);"
-    ].join('\n');
+    const tampered =
+      source +
+      [
+        "import { execFileSync } from 'node:child_process';",
+        "execFileSync('echo', ['untrusted']);"
+      ].join('\n');
     const tamperedReasons: string[] = [];
     scanText(sourcePath, tampered, tamperedReasons);
     expect(tamperedReasons).toContain(
       'unresolved-child-process-execution:' + sourcePath
     );
   });
-
 
   it('trusts only the exact reviewed packed-tarball verifier profile', () => {
     const sourcePath = 'scripts/verify-tarball.mjs';
@@ -96,7 +107,6 @@ describe('protected Stage A npm configuration coverage', () => {
       'unresolved-child-process-execution:' + sourcePath
     );
   });
-
 });
 
 describe('exact reviewed release and regression process boundaries', () => {
@@ -128,7 +138,12 @@ describe('JetBrains release metadata identity', () => {
 
   it('accepts only the exact root-version update without a dependency change', () => {
     expect(
-      isVersionOnlyJetBrainsReleaseInput(before, after, oldManifest, newManifest)
+      isVersionOnlyJetBrainsReleaseInput(
+        before,
+        after,
+        oldManifest,
+        newManifest
+      )
     ).toBe(true);
   });
 
@@ -140,7 +155,12 @@ describe('JetBrains release metadata identity', () => {
     ''
   ])('rejects a changed or ambiguous build input', (input) => {
     expect(
-      isVersionOnlyJetBrainsReleaseInput(before, input, oldManifest, newManifest)
+      isVersionOnlyJetBrainsReleaseInput(
+        before,
+        input,
+        oldManifest,
+        newManifest
+      )
     ).toBe(false);
   });
 });
@@ -155,11 +175,17 @@ describe('reviewed manual release workflow identities', () => {
       expect(scanText(sourcePath, source, reasons)).toEqual([]);
       expect(reasons).not.toContain('unverified-npm-resolution:' + sourcePath);
       const changed: string[] = [];
-      scanText(sourcePath, source.replace('npm ci --ignore-scripts', 'npm install'), changed);
+      scanText(
+        sourcePath,
+        source.replace('npm ci --ignore-scripts', 'npm install'),
+        changed
+      );
       expect(changed).toContain('unverified-npm-resolution:' + sourcePath);
       const copied: string[] = [];
       scanText('.github/workflows/copied.yml', source, copied);
-      expect(copied).toContain('unverified-npm-resolution:.github/workflows/copied.yml');
+      expect(copied).toContain(
+        'unverified-npm-resolution:.github/workflows/copied.yml'
+      );
     }
   );
 });
@@ -167,7 +193,10 @@ describe('reviewed manual release workflow identities', () => {
 describe('protected scanner digest-only transition', () => {
   const original = readFileSync('.github/workflows/stage-a.yml', 'utf8');
   const next = 'f'.repeat(64);
-  const updated = original.replace(/(TOOLIP_STAGE_A_SHA256: )[a-f0-9]{64}/gu, '$1' + next);
+  const updated = original.replace(
+    /(TOOLIP_STAGE_A_SHA256: )[a-f0-9]{64}/gu,
+    '$1' + next
+  );
 
   it('recognizes only three exact verified digest replacements', () => {
     expect(isDigestOnlyStageAUpdate(original, updated, next)).toBe(true);
@@ -183,6 +212,8 @@ describe('protected scanner digest-only transition', () => {
   });
 
   it('rejects a pin that differs from the independently computed identity', () => {
-    expect(isDigestOnlyStageAUpdate(original, updated, 'e'.repeat(64))).toBe(false);
+    expect(isDigestOnlyStageAUpdate(original, updated, 'e'.repeat(64))).toBe(
+      false
+    );
   });
 });

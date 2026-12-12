@@ -32,10 +32,15 @@ describe('non-executing malicious content chain analysis', () => {
     const result = analyzeMaliciousContent(files);
     expect(result.coverage.state).toBe('complete');
     expect(result.filesScanned).toBe(files.length);
-    expect(result.findings.some((finding) =>
-      finding.ruleId === 'TLP-MAL-001' &&
-      (finding.metadata?.trace as string[] | undefined)?.includes('z-target.js')
-    )).toBe(true);
+    expect(
+      result.findings.some(
+        (finding) =>
+          finding.ruleId === 'TLP-MAL-001' &&
+          (finding.metadata?.trace as string[] | undefined)?.includes(
+            'z-target.js'
+          )
+      )
+    ).toBe(true);
   }, 120_000);
 
   it('measures a fixed benign and suspicious fixture corpus without running files', () => {

@@ -17,9 +17,7 @@ describe('npm dependency inventory', () => {
       'node_modules/b': { version: '1.0.0' }
     };
     expect(() => assertNpmLockEntryLimit(packages, 2)).not.toThrow();
-    expect(() => assertNpmLockEntryLimit(packages, 1)).toThrow(
-      '1-entry limit'
-    );
+    expect(() => assertNpmLockEntryLimit(packages, 1)).toThrow('1-entry limit');
   });
 
   it('checks the byte budget of captured npm lockfile text including multibyte characters', () => {
@@ -36,21 +34,22 @@ describe('npm dependency inventory', () => {
       'node_modules/broken': null
     });
     expect(() => assertNpmLockEntryLimit(packages, 2)).not.toThrow();
-    expect(() => assertNpmLockEntryLimit(packages, 1)).toThrow(
-      '1-entry limit'
-    );
+    expect(() => assertNpmLockEntryLimit(packages, 1)).toThrow('1-entry limit');
   });
 
   it('fails closed for authoritative shrinkwrap instead of trusting a conflicting package lock', async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-inventory-shrinkwrap-'));
+    const root = await mkdtemp(
+      path.join(os.tmpdir(), 'toolip-inventory-shrinkwrap-')
+    );
     try {
-      const lock = (version: string) => JSON.stringify({
-        lockfileVersion: 3,
-        packages: {
-          '': { dependencies: { minimist: '1.2.5' } },
-          'node_modules/minimist': { version }
-        }
-      });
+      const lock = (version: string) =>
+        JSON.stringify({
+          lockfileVersion: 3,
+          packages: {
+            '': { dependencies: { minimist: '1.2.5' } },
+            'node_modules/minimist': { version }
+          }
+        });
       await writeFile(path.join(root, 'package-lock.json'), lock('1.2.6'));
       const packageOnly = await readNpmDependencyGraph(root);
       expect(packageOnly.complete).toBe(true);
@@ -63,11 +62,13 @@ describe('npm dependency inventory', () => {
         ['package-lock.json', lock('1.2.6')],
         ['npm-shrinkwrap.json', lock('1.2.5')]
       ]);
-      await expect(readNpmDependencyGraph(root, {
-        files: [...files.keys()],
-        hasFile: (name) => files.has(name),
-        readText: (name) => files.get(name)
-      })).rejects.toMatchObject({ code: 'DEPENDENCY_LOCKFILE_UNSUPPORTED' });
+      await expect(
+        readNpmDependencyGraph(root, {
+          files: [...files.keys()],
+          hasFile: (name) => files.has(name),
+          readText: (name) => files.get(name)
+        })
+      ).rejects.toMatchObject({ code: 'DEPENDENCY_LOCKFILE_UNSUPPORTED' });
     } finally {
       await rm(root, { recursive: true, force: true });
     }

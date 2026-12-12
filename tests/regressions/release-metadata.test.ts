@@ -16,7 +16,9 @@ describe('release attestation summary', () => {
       const file = path.join(root, 'summary.json');
       await writeFile(file, JSON.stringify(summary));
       if (summary.scannerArtifactSha256 === 'a'.repeat(64)) {
-        await expect(readAttestationScannerDigest(file)).resolves.toBe('a'.repeat(64));
+        await expect(readAttestationScannerDigest(file)).resolves.toBe(
+          'a'.repeat(64)
+        );
       } else {
         await expect(readAttestationScannerDigest(file)).rejects.toThrow();
       }
