@@ -1527,7 +1527,7 @@ function requiresUnverifiedNpmResolution(
 function hasVerifiedManualReleaseWorkflowProfile(sourcePath, source) {
   const reviewed = {
     '.github/workflows/github-release.yml':
-      'ba81fac06ba7a19e920d34047c3667716175fd2c',
+      '6ad0d8976be3d6ccad441c1b691633dd80dbe9fd',
     '.github/workflows/publish.yml': '9da3be9486e16a325299dc623b186d92d45dd067'
   };
   return (
