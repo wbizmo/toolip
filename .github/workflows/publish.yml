@@ -55,7 +55,7 @@ jobs:
           set -euo pipefail
           node scripts/verify-node.mjs
           npm --version
-          node -e 'const v = process.versions.node; if (v !== "24.24.0") process.exit(1)'
+          node scripts/read-release-metadata.mjs runtime
 
       - name: Verify requested package version
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
@@ -170,9 +170,7 @@ jobs:
             --source-repository "$SOURCE_REPOSITORY" \
             --source-commit "$SOURCE_COMMIT" > "$SUMMARY"
 
-          SCANNER_DIGEST="$(node -p \
-            "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).scannerArtifactSha256" \
-            "$SUMMARY")"
+          SCANNER_DIGEST="$(node scripts/read-release-metadata.mjs scanner-digest "$SUMMARY")"
           node dist/src/index.js npm-attestation verify \
             --tarball "$TARBALL" \
             --bundle "$BUNDLE" \
