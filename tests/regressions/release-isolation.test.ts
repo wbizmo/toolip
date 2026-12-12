@@ -45,6 +45,26 @@ afterEach(() => {
 });
 
 describe('release isolation policy (regression for Batch 00)', () => {
+  it('pins the release runtime and never installs a floating global npm CLI', () => {
+    for (const file of ['github-release.yml', 'publish.yml']) {
+      const workflow = parse(
+        readFileSync(path.join('.github/workflows', file), 'utf8')
+      );
+      expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
+      for (const job of Object.values(workflow.jobs) as any[]) {
+        for (const step of job.steps ?? []) {
+          if (String(step.uses ?? '').startsWith('actions/setup-node@')) {
+            expect(step.with['node-version']).toBe('24.24.0');
+            expect(step.with['check-latest']).toBe(false);
+          }
+          expect(String(step.run ?? '')).not.toMatch(
+            /npm\\s+install\\s+--global/u
+          );
+        }
+      }
+    }
+  });
+
   it('accepts the repository workflows', () => {
     const result = spawnSync(process.execPath, [script], { encoding: 'utf8' });
     expect(result.stderr).toBe('');
