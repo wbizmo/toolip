@@ -86,52 +86,34 @@ try {
   try {
     const config = path.join(home, '.gitconfig');
     await writeFile(config, '', { mode: 0o600 });
-    const options = {
-      cwd: root,
-      env: {
-        PATH: process.env.PATH ?? '',
-        HOME: home,
-        USERPROFILE: home,
-        GIT_CONFIG_GLOBAL: config,
-        GIT_CONFIG_NOSYSTEM: '1',
-        GIT_TERMINAL_PROMPT: '0',
-        GIT_NO_REPLACE_OBJECTS: '1',
-        ...(process.env.SystemRoot
-          ? { SystemRoot: process.env.SystemRoot }
-          : {}),
-        ...(process.env.WINDIR ? { WINDIR: process.env.WINDIR } : {})
-      },
-      timeout: 30_000,
-      maxBuffer: 1024 * 1024,
-      windowsHide: true,
-      shell: false
+    const gitEnvironment = {
+      PATH: process.env.PATH ?? '',
+      HOME: home,
+      USERPROFILE: home,
+      GIT_CONFIG_GLOBAL: config,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_NO_REPLACE_OBJECTS: '1',
+      ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+      ...(process.env.WINDIR ? { WINDIR: process.env.WINDIR } : {})
     };
-    execFileSync(
-      'git',
-      [
-        '-c',
-        'core.fsmonitor=false',
-        '-c',
-        'protocol.allow=never',
-        'init',
-        '--template='
-      ],
-      options
-    );
-    execFileSync(
-      'git',
-      [
-        '-c',
-        'core.fsmonitor=false',
-        '-c',
-        'protocol.allow=never',
-        'add',
-        '-A',
-        '--',
-        '.'
-      ],
-      options
-    );
+    for (const args of [
+      ['init', '--template='],
+      ['add', '-A', '--', '.']
+    ]) {
+      execFileSync(
+        'git',
+        ['-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', ...args],
+        {
+          cwd: root,
+          env: gitEnvironment,
+          timeout: 30_000,
+          maxBuffer: 1024 * 1024,
+          windowsHide: true,
+          shell: false
+        }
+      );
+    }
   } finally {
     await rm(home, { recursive: true, force: true });
   }
