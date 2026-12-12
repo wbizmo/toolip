@@ -1528,8 +1528,7 @@ function hasVerifiedManualReleaseWorkflowProfile(sourcePath, source) {
   const reviewed = {
     '.github/workflows/github-release.yml':
       'ba81fac06ba7a19e920d34047c3667716175fd2c',
-    '.github/workflows/publish.yml':
-      '9da3be9486e16a325299dc623b186d92d45dd067'
+    '.github/workflows/publish.yml': '9da3be9486e16a325299dc623b186d92d45dd067'
   };
   return (
     Object.hasOwn(reviewed, sourcePath) &&
@@ -6199,16 +6198,18 @@ function traceChangedEntrypoints(
       verifiedReleaseCheck ||
       (isWorkflowEntrypoint &&
         hasVerifiedManualReleaseWorkflowProfile(entrypoint, content))
-      ? -1
-      : uncoveredExecutionReferences.findIndex((pattern) =>
-          isWorkflowEntrypoint
-            ? workflowExecutionCommands.some((command) => pattern.test(command))
-            : hasChangedExecutionMatch(
-                changedExecutionContent,
-                pattern,
-                changedCodeLineRanges?.get(entrypoint)
-              )
-        );
+        ? -1
+        : uncoveredExecutionReferences.findIndex((pattern) =>
+            isWorkflowEntrypoint
+              ? workflowExecutionCommands.some((command) =>
+                  pattern.test(command)
+                )
+              : hasChangedExecutionMatch(
+                  changedExecutionContent,
+                  pattern,
+                  changedCodeLineRanges?.get(entrypoint)
+                )
+          );
     if (changedExecutionPatternIndex >= 0)
       return finish(true, {
         kind: 'changed-execution-reference',
@@ -6672,14 +6673,19 @@ export function isDigestOnlyStageAUpdate(before, after, expectedDigest) {
   )
     return false;
   const pattern = /^(\s*TOOLIP_STAGE_A_SHA256: )[a-f0-9]{64}$/gmu;
-  const oldPins = [...before.matchAll(pattern)].map((match) => match[0].slice(-64));
-  const newPins = [...after.matchAll(pattern)].map((match) => match[0].slice(-64));
+  const oldPins = [...before.matchAll(pattern)].map((match) =>
+    match[0].slice(-64)
+  );
+  const newPins = [...after.matchAll(pattern)].map((match) =>
+    match[0].slice(-64)
+  );
   return (
     oldPins.length === 3 &&
     newPins.length === 3 &&
     new Set(oldPins).size === 1 &&
     newPins.every((pin) => pin === expectedDigest) &&
-    before.replace(pattern, '$1<digest>') === after.replace(pattern, '$1<digest>')
+    before.replace(pattern, '$1<digest>') ===
+      after.replace(pattern, '$1<digest>')
   );
 }
 
