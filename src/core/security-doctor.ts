@@ -47,7 +47,10 @@ export type SecurityDoctorOptions = {
 
 const secretScanExtensions = new Set([
   'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs',
-  'json', 'yml', 'yaml', 'env', 'txt', 'pem', 'key'
+  'json', 'yml', 'yaml', 'env', 'txt', 'pem', 'key',
+  'toml', 'ini', 'properties', 'conf', 'cfg', 'sh', 'bash', 'zsh',
+  'ps1', 'bat', 'cmd', 'tf', 'tfvars', 'py', 'php', 'go', 'rs', 'rb',
+  'java', 'kt', 'kts', 'cs', 'c', 'h', 'cpp', 'hpp', 'swift', 'xml', 'md'
 ]);
 
 const codeExtensions = new Set([
@@ -137,6 +140,8 @@ export function shouldScanSecrets(relativePath: string, extension: string): bool
   if (relativePath.startsWith('dist/')) return false;
   if (relativePath.endsWith('.env')) return true;
   if (relativePath.includes('.env.')) return true;
+  const basename = relativePath.split('/').at(-1)?.toLowerCase() ?? '';
+  if (/^(\.npmrc|\.pypirc|\.netrc|\.env(?:\..*)?|credentials(?:\..*)?|secrets?(?:\..*)?)$/.test(basename)) return true;
   return secretScanExtensions.has(extension);
 }
 

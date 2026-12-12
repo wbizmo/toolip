@@ -52,6 +52,27 @@ export const secretPatterns: SecurityPattern[] = [
       'Rotate the token and store its replacement securely.'
   },
   {
+    id: 'TOOLIP-SECRET-NPM-AUTH',
+    title: 'npm registry credential detected',
+    category: 'secrets',
+    severity: 'critical',
+    regex:
+      /^[ \t]*(?:\/\/[^/\s]+(?:\/[^/\s]+)*\/:)?_auth(?:Token)?[ \t]*=[ \t]*(?!\$\{)[^\s#"']{8,}/gim,
+    message: 'An npm registry authentication value was found.',
+    recommendation:
+      'Revoke the registry credential and store its replacement outside the repository.'
+  },
+  {
+    id: 'TOOLIP-SECRET-URL-CREDENTIALS',
+    title: 'Credential-bearing URL detected',
+    category: 'secrets',
+    severity: 'high',
+    regex:
+      /\bhttps?:\/\/[^\s/:@?#]+:(?!\$\{[^}]+\}|\$[A-Za-z_]\w*\b|(?:process\.)?env\.[A-Za-z_$][\w$]*)[^\s/@?#]+@[^\s/?#]+/gi,
+    message: 'A URL containing user credentials was found.',
+    recommendation: 'Rotate the credential and remove it from the URL.'
+  },
+  {
     id: 'TOOLIP-SECRET-HARDCODED-PASSWORD',
     title: 'Hardcoded password detected',
     category: 'secrets',
