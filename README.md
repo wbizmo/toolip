@@ -1,66 +1,155 @@
-# Toolip
+<p align="center">
+  <img src="docs/assets/toolip-logo.png" alt="Toolip" width="144">
+</p>
 
-[![GitHub release](https://img.shields.io/github/v/release/wbizmo/toolip?display_name=tag)](https://github.com/wbizmo/toolip/releases)
-[![npm version](https://img.shields.io/npm/v/toolip?logo=npm&logoColor=white)](https://www.npmjs.com/package/toolip)
-[![Node.js](https://img.shields.io/badge/Node.js-22%20%7C%2024-339933?logo=node.js&logoColor=white)](docs/RUNTIME-AND-DEPENDENCY-SECURITY.md)
-[![License: PolyForm Noncommercial](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-blue)](LICENSE)
+<h1 align="center">Toolip</h1>
 
-Local-first security for software projects. Toolip analyzes source code, exact dependency inventories, secrets, Git history, supply-chain risks and security policy from the terminal, editor or CI pipeline.
+<p align="center"><strong>Security for every stage of software development.</strong></p>
 
-**v3.2.1 documentation** · [npm package](https://www.npmjs.com/package/toolip) · [Releases](https://github.com/wbizmo/toolip/releases) · [Changelog](CHANGELOG.md) · [Documentation](docs/CLI-REFERENCE.md)
+<p align="center">
+  <a href="https://github.com/wbizmo/toolip/releases"><img src="https://img.shields.io/github/v/release/wbizmo/toolip" alt="GitHub release"></a>
+  <a href="https://www.npmjs.com/package/toolip"><img src="https://img.shields.io/npm/v/toolip?logo=npm" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/toolip"><img src="https://img.shields.io/npm/dm/toolip" alt="Monthly npm downloads"></a>
+  <a href="docs/RUNTIME-AND-DEPENDENCY-SECURITY.md"><img src="https://img.shields.io/badge/Node.js-22%20%7C%2024-339933?logo=node.js&logoColor=white" alt="Node.js 22 or 24"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue" alt="PolyForm Noncommercial"></a>
+</p>
 
-## Requirements and installation
+<p align="center"><a href="https://www.zivoralabs.xyz/open-source/toolip/">Website</a> · <a href="docs/README.md">Documentation</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/wbizmo/toolip/issues">Issues</a></p>
 
-Use a supported patched Node.js 22 or 24 runtime. See the [runtime security guide](docs/RUNTIME-AND-DEPENDENCY-SECURITY.md) for minimum patch versions. The currently published npm version is 2.2.1. This guide covers the v3.2.1 source tree; features added since 2.2.1, including GitHub App reviews, require a source build until the new package is published.
+Toolip is a local-first security scanner for source code, dependencies, secrets and software supply chains. Find security issues from your terminal, prevent risky commits, and enforce policy in CI without executing the code you scan.
+
+## Features
+
+- **Source security:** JavaScript and TypeScript AST analysis, taint tracking, dangerous execution paths, configuration and infrastructure checks.
+- **Dependency intelligence:** resolved dependency graphs, vulnerability matching, package health, license analysis, reachability and dependency confusion.
+- **Secrets and Git:** detect exposed credentials, inspect commit history, evaluate ignore rules and protect staged changes.
+- **Supply-chain evidence:** generate CycloneDX and SPDX SBOMs, verify signed reports and attestations, and work with VEX assessments.
+- **Developer workflows:** GitHub Actions, Git hooks, pull request security diffs, CI templates, local editor integrations and read-only MCP.
+- **Local-first operation:** offline analysis, signed advisory snapshots, configurable policies and encrypted local secrets.
+
+## Installation
+
+Install Toolip v3.2.1 with npm and a supported, patched Node.js 22 or 24 runtime.
 
 ```sh
-npm install --global toolip
+npm install -g toolip@3.2.1
 toolip --version
 toolip self-test
 ```
 
+Or run a version-pinned invocation:
+
+```sh
+npx toolip@3.2.1 scan --offline --fail-on-incomplete
+```
+
+See [installation and distribution](docs/DISTRIBUTION.md) and [runtime requirements](docs/RUNTIME-AND-DEPENDENCY-SECURITY.md).
+
 ## Quick start
 
-Run from your repository root. No account or project configuration is required for baseline local analysis.
+From your project directory:
 
 ```sh
 toolip scan --offline --fail-on-incomplete
 toolip doctor
 toolip score --offline
 toolip vulnerabilities --offline
-toolip sbom --format cyclonedx
+toolip sbom --format cyclonedx -o sbom.json
 ```
 
-Toolip distinguishes complete, incomplete and failed analysis. Offline advisory coverage depends on the verified snapshots you provide. Without the offline option, score and vulnerability analysis can query registry/advisory providers using public dependency names and resolved versions; scoped npm names are withheld from OSV by default. Use the command's help for options and [analysis status](docs/ANALYSIS-STATUS.md) for exit codes.
+Start without an account or configuration file. Use [signed advisory snapshots](docs/ADVISORY-SNAPSHOTS.md) for offline vulnerability coverage, or enable provider queries for current public dependency intelligence. Reports distinguish complete, partial and failed analysis.
 
-## Capabilities
+### Protect commits
 
-- **Dependency security:** exact resolved inventories, vulnerability intelligence, dependency health, license checks, dependency confusion, install-script analysis, reachability, SBOM and VEX.
-- **Source and repository security:** JS/TS compiler-backed AST analysis, secrets, Git history, malicious content, configuration, infrastructure-as-code and container analysis.
-- **Development workflows:** Git hooks, security diffs, isolated upgrade PRs, monorepos, watch mode, reports, notifications, VS Code, JetBrains and read-only MCP.
-- **Governance:** policy as code, signed rule packs, signed evidence, offline advisory snapshots and protected CI gates.
-- **Local secrets:** encrypted vault and safe export.
+```sh
+toolip hook install
+toolip pre-commit --path .
+```
 
-Recognized ecosystems include npm, pnpm, Yarn, Python, Go, Rust, Java and PHP Composer. Exact resolution depends on lockfiles and target evidence. See [ecosystem support](docs/ECOSYSTEMS.md).
+Toolip checks staged content and preserves your existing hooks. See [Git hook integrations](docs/HOOK-INTEGRATIONS.md).
 
-## GitHub App and CI
+### Scan changes
 
-Toolip Security supports signed GitHub App webhooks, commit-scoped checks and opt-in pull request reviews. The review engine compares immutable Git revisions and publishes bounded, redacted annotations without executing repository code. Use the [GitHub App guide](docs/GITHUB-APP.md) for self-hosting and the controlled hosted pilot, or integrate [GitHub Actions](docs/GITHUB-ACTION.md), [CI policy](docs/CI-QUICKSTART.md) and [Git hooks](docs/HOOK-INTEGRATIONS.md).
+```sh
+toolip pr-scan origin/main HEAD --path . --json --sarif toolip-pr.sarif
+```
 
-## Benchmarks
+Compare exact Git revisions and export introduced findings for review. See [pull request analysis](docs/PR-SECURITY-DIFF.md).
 
-Controlled Linux x64 / Node 24.22.1 measurements:
+### GitHub Actions
 
-- 100k-source-file repeated cold/warm p95: 40.86/14.59 seconds.
-- 250k-source-file repeated cold/warm p95: 117.61/43.06 seconds.
-- 250k-source-file polyglot cold scan: 92.99 seconds; 200/200 planted JS/TS findings.
-- 250k resolved pnpm instances: 20.65 seconds, complete.
-- 250k resolved Yarn and Poetry instances: 6.13 and 5.85 seconds, complete.
+Create `.toolip/policy.yaml`:
 
-Source scans and graph-only measurements are different workloads. The [benchmark report](docs/BENCHMARKS.md) contains hardware, exact revisions, raw results, incomplete cases and methodology.
+```yaml
+version: 1
+minimumSeverity: high
+minimumCoverage: 1
+blockKnownExploited: true
+ruleSets:
+  - all
+```
 
-## Documentation and license
+Add a workflow using Toolip Security Policy:
 
-[CLI reference](docs/CLI-REFERENCE.md) · [Architecture](docs/ARCHITECTURE.md) · [Configuration](docs/CONFIGURATION.md) · [Policy](docs/POLICY-AS-CODE.md) · [Offline advisories](docs/ADVISORY-SNAPSHOTS.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+```yaml
+name: Security
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: wbizmo/toolip@v3.2.1
+        with:
+          policy-file: .toolip/policy.yaml
+          offline: 'true'
+          fail-on: high
+```
 
-Toolip v3.2.1 is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use outside its permitted purposes requires a [commercial license](COMMERCIAL-LICENSING.md). Previously granted MIT rights remain unchanged. Developed by Ashibuogwu Williams and maintained by Zivora Labs, a brand of Zivora Logic Ventures.
+Pin production workflows to reviewed immutable commit SHAs. See the [Action guide](docs/GITHUB-ACTION.md) for signed organization policies, advisory snapshots and SARIF uploads.
+
+## Supported ecosystems
+
+| Ecosystem | Inputs |
+| --- | --- |
+| JavaScript / TypeScript | npm, pnpm, Yarn lockfiles; source AST |
+| Python | requirements, pip-tools, Poetry, uv |
+| Go | modules, workspaces, resolved graph evidence |
+| Rust | Cargo manifests, lockfiles, target profiles |
+| Java | Maven and Gradle resolved graph evidence |
+| PHP | Composer manifests and lockfiles, including Laravel |
+
+See [ecosystem support](docs/ECOSYSTEMS.md) for exact resolution requirements.
+
+## Performance
+
+Measured on deterministic synthetic workloads. Timings are elapsed wall time.
+
+| Workload | Time | Result |
+| --- | ---: | --- |
+| 100k source files, repeated cold / warm p95 | 40.86s / 14.59s | Full scorecard |
+| 250k source files, repeated cold / warm p95 | 117.61s / 43.06s | Full scorecard |
+| 500k npm dependencies, converging graph | 62.33s | Complete shared graph |
+| 1M npm dependencies, wide graph | 121.15s | Complete shared graph |
+| 1M source files, cold | 870.04s | Full scorecard; 100/100 planted findings |
+| 2M files, bounded stress | 211.85s | 4,000 security samples; 40/40 planted findings |
+| 5M files, bounded stress | 529.31s | 10,000 security samples; 100/100 planted findings |
+| 10M files, bounded stress | 792.57s | 20,000 security samples; 200/200 planted findings |
+
+Bounded stress uses sequential 100k-file shards, verifies every file's inventory and size, and reads and analyzes a deterministic 0.2% sample. At 10M files, peak process RSS was 662 MiB. Full scorecard, dependency graph and bounded stress timings measure different operations. See [benchmarks and raw measurements](docs/BENCHMARKS.md) for exact revisions, hardware and methodology.
+
+## Documentation
+
+[Command reference](docs/CLI-REFERENCE.md) · [Configuration](docs/CONFIGURATION.md) · [Policies](docs/POLICY-AS-CODE.md) · [CI](docs/CI-QUICKSTART.md) · [MCP](docs/MCP.md) · [Privacy](docs/PRIVACY-AND-EGRESS.md) · [Security](SECURITY.md)
+
+## Contributing and license
+
+Report bugs and propose improvements through [GitHub Issues](https://github.com/wbizmo/toolip/issues). See [contributing](CONTRIBUTING.md) and [security reporting](SECURITY.md).
+
+Toolip v3.2.1 is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). [Commercial licensing](COMMERCIAL-LICENSING.md) is available for use outside its permitted purposes. Earlier MIT grants remain intact.
+
+Built by Ashibuogwu Williams and maintained by Zivora Labs, a brand of Zivora Logic Ventures.
