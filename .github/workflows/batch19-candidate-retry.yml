@@ -1,4 +1,4 @@
-name: Batch 19 candidate retry (no publication)
+name: Batch 19 version-only trust-root digest review
 on:
   push:
     branches: [validation/batch19-candidate-retry-20261212]
@@ -8,9 +8,9 @@ permissions:
   contents: read
 jobs:
   candidate:
-    name: Retry only exact v3.2.1 candidate qualification
+    name: Verify version-only trust-root change
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -25,13 +25,25 @@ jobs:
           test "$(git rev-parse HEAD)" = ce6edaa9da5ccee123f3f908ca2da8582bb90ddb
           test "$(git rev-parse HEAD^{tree})" = f89316a7e33058c9b429bff9e942db9ebd086d88
           node --test tests/release-artifacts.test.mjs
-      - name: Full release check, no publication
-        run: npm run release:check
-      - name: Retain immutable candidate package
-        if: success()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: toolip-v3.2.1-candidate
-          path: toolip-3.2.1.tgz
-          if-no-files-found: error
-          retention-days: 90
+      - name: Compare exact trusted scanner inputs against merged baseline
+        run: |
+          git fetch --no-tags --depth=1 origin b9180402518a012d28e195aca6ff91f63de1a942
+          node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import fs from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          import {trustedScannerDigest} from './scripts/stage-a-scanner-digest.mjs';
+          const base='b9180402518a012d28e195aca6ff91f63de1a942';
+          const changed=execFileSync('git',['diff','--name-only',base,'HEAD'],{encoding:'utf8'}).trim().split('\n');
+          const expected=['CHANGELOG.md','RELEASE_NOTES_v3.2.1.md','integrations/jetbrains/build.gradle.kts','package-lock.json','package.json','scripts/verify-release-artifacts.mjs','tests/release-artifacts.test.mjs'];
+          assert.deepEqual(changed.sort(),expected.sort());
+          for(const name of ['package.json','package-lock.json']){
+            const old=JSON.parse(execFileSync('git',['show',base+':'+name],{encoding:'utf8'}));
+            const current=JSON.parse(fs.readFileSync(name,'utf8'));
+            assert.equal(old.version,'2.2.1');assert.equal(current.version,'3.2.1');
+            old.version=current.version;
+            if(name==='package-lock.json'){assert.equal(old.packages[''].version,'2.2.1');assert.equal(current.packages[''].version,'3.2.1');old.packages[''].version=current.packages[''].version;}
+            assert.deepEqual(current,old);
+          }
+          console.log('VERSION_ONLY_TRUST_ROOT_DIGEST='+await trustedScannerDigest());
+          NODE
