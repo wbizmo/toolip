@@ -909,11 +909,11 @@ Three iterations per size, median wall time, exact candidate tree
 `e6143c7f50b116df4e81f0da9a9d83348c64a659`. Ordering outputs were identical.
 
 | Components | Previous synchronous (ms) | Deadline-controlled (ms) |
-| ---: | ---: | ---: |
-| 1,000 | 3.35 | 5.19 |
-| 10,000 | 8.80 | 33.90 |
-| 50,000 | 71.16 | 100.92 |
-| 250,000 | 308.40 | 323.77 |
+| ---------: | ------------------------: | -----------------------: |
+|      1,000 |                      3.35 |                     5.19 |
+|     10,000 |                      8.80 |                    33.90 |
+|     50,000 |                     71.16 |                   100.92 |
+|    250,000 |                    308.40 |                   323.77 |
 
 These are isolated ordering measurements, not whole-scanner timings.
 [Evidence](https://github.com/wbizmo/toolip/pull/181#issuecomment-7659980447).
