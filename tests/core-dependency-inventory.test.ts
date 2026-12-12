@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   assertNpmLockEntryLimit,
+  assertNpmLockByteLimit,
   readNpmDependencyGraph,
   readNpmDependencyInventory
 } from '../src/core/dependencies/inventory.js';
@@ -18,6 +19,13 @@ describe('npm dependency inventory', () => {
     expect(() => assertNpmLockEntryLimit(packages, 2)).not.toThrow();
     expect(() => assertNpmLockEntryLimit(packages, 1)).toThrow(
       '1-entry limit'
+    );
+  });
+
+  it('checks the byte budget of captured npm lockfile text including multibyte characters', () => {
+    expect(() => assertNpmLockByteLimit('abc', 3)).not.toThrow();
+    expect(() => assertNpmLockByteLimit('éé', 3)).toThrow(
+      'npm lockfile exceeds the bounded byte limit'
     );
   });
 
