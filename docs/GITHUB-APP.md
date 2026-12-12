@@ -1,4 +1,12 @@
-# GitHub App: repository checks and reviews
+# Toolip Security — GitHub App
+
+Toolip Security is the existing GitHub App for repository checks and PR security
+reviews. The hosted runtime has passed controlled live webhook, review,
+remediation and deduplication acceptance on December 11, 2026. Public
+Marketplace onboarding is planned after hosted production-readiness
+qualification; it is separate from the Toolip Security Policy Action.
+
+## Self-hosted checks
 
 Toolip can run opt-in, read-only scans for an installation-scoped repository
 allowlist. The runner accepts GitHub-signed `push` and `repository_dispatch`
@@ -152,9 +160,7 @@ recognized severity only when the provider supplies one, and list fixed versions
 only when OSV's affected-range events provide them. Missing severity or fix
 data remains explicit; reachability is not inferred. The diff is partial, never
 a policy pass, and does not replace the required whole-project check. Local
-fixture API and HMAC ingress tests exercise the provider contract. Live webhook
-delivery and installation permission remain operator deployment
-qualification.
+fixture API and HMAC ingress tests exercise the provider contract. Controlled live webhook delivery, scoped review publication, resolution and deduplication were accepted in [issue #146](https://github.com/wbizmo/toolip/issues/146#issuecomment-7632340909). Every new deployment and installation still requires permission verification.
 
 Review analysis uses the unique local merge base, not the current base tip;
 the tip is retained for publication identity checks. No-write reservations
@@ -175,8 +181,7 @@ CPU. Both have zero swap. The dedicated filesystem is capped at 1 GiB.
 The rate-limit implementation adds authenticated global and per-IP token
 buckets, durable repository/installation/day quotas, queued synchronize
 coalescing and a bounded redelivery ledger. These controls require deployment
-qualification, including migration of existing state. Hosted onboarding is not
-open to arbitrary repositories. GitHub does not automatically retry failed
+qualification, including migration of existing state. Hosted onboarding is not open to arbitrary repositories. Batch 20 reuses this runtime and existing App registration; it qualifies remaining public onboarding, isolation, operations and Marketplace requirements rather than creating a second scanner or service. GitHub does not automatically retry failed
 webhook deliveries; operators explicitly redeliver after recovery.
 
 ## Licensing

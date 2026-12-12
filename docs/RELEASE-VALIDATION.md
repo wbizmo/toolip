@@ -22,4 +22,32 @@ benchmark evidence and residual scope are linked in [benchmarks](BENCHMARKS.md).
 
 ## December 12, 2026 — Scale and release preparation
 
-The complete 500k and 1M npm dependency graph results and 1M-file cold repository scorecard are recorded in [benchmarks](BENCHMARKS.md). Separate cumulative 2M, 5M and 10M bounded stress tests verify exact sharded file inventory and deterministic 0.2% security samples. All planted AST findings were detected in their samples. The owner accepted the completed 2M bounded stress run instead of a full 2M scorecard on December 12, 2026. The full repository qualification tier is 1M files; the 2M, 5M and 10M figures remain sampled stress measurements. The 24-hour soak is outstanding. The release branch updates the Node.js security floors to 22.24.0 and 24.24.0. Release artifacts, updated scanner trust and protected merge checks must be verified against the final revision before publication.
+The complete 500k and 1M npm dependency graph results and 1M-file cold repository scorecard are recorded in [benchmarks](BENCHMARKS.md). Separate cumulative 2M, 5M and 10M bounded stress tests verify exact sharded file inventory and deterministic 0.2% security samples. All planted AST findings were detected in their samples. The owner accepted the completed 2M bounded stress run instead of a full 2M scorecard on December 12, 2026. The full repository qualification tier is 1M files; the 2M, 5M and 10M figures remain sampled stress measurements. On December 12 the owner accepted the completed bounded 500-cycle soak instead of the 24-hour duration requirement. No 24-hour test is claimed. The release branch updates the Node.js security floors to 22.24.0 and 24.24.0. Release artifacts, updated scanner trust and protected merge checks must be verified against the final revision before publication.
+
+## December 12, 2026 — Batch 19 accepted
+
+[PR #181](https://github.com/wbizmo/toolip/pull/181) squash-merged as
+`a72e67c494c5a2dc37cc6f73c75d7e25888cd581`. Protected Stage A, all six
+platform/runtime combinations, quality and security, CodeQL and packed
+artifact verification passed. Vercel full candidate qualification passed
+including zero audited vulnerabilities, 296 verified registry signatures and
+a signed native Linux x64 bundle. Native Windows GnuPG signature probes
+passed on Node 22 and 24. All review threads were resolved. Test-only CodeQL
+alerts were reviewed without disabling the scanner; the production race alert
+was resolved by CodeQL. The exact merged tree matched the qualified tree.
+
+The owner-approved bounded soak completed 500/500 offline invalidation cycles
+on 103 files per cycle, complete analysis/coverage, p50 1,352.47 ms, p95
+1,566.41 ms, peak RSS 543,748,096 bytes, 50,898 snapshot file reuses and zero
+provider calls. [Evidence](https://github.com/wbizmo/toolip/issues/55#issuecomment-7658105060).
+This measures repeated work, not 24-hour leak resistance.
+
+The existing hosted Toolip Security App passed scoped live acceptance in
+[#146](https://github.com/wbizmo/toolip/issues/146#issuecomment-7632340909)
+on December 11. Public onboarding remains a separate Batch 20 gate.
+
+Outstanding before publication: final complexity evidence/sign-off, exact
+release artifact verification and administrator confirmation of immutable
+releases, protected npm environment and trusted publisher registration.
+Homebrew, OCI, editor distribution and public App onboarding retain their
+channel-specific qualification gates. No publication is authorized by this ledger.

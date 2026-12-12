@@ -47,9 +47,25 @@ npm run build
 node dist/src/index.js self-test
 ```
 
+## Upgrade and roll back
+
+Repeat the exact-version npm install command with the approved version, then run
+`toolip --version` and `toolip self-test`. For a project dependency, update the
+exact version and review the lockfile. Remove it with `npm uninstall toolip`.
+
 ## Portable packages and other channels
 
-The [GitHub releases page](https://github.com/wbizmo/toolip/releases) lists published archives. Use the [release verification process](../RELEASING.md) to verify the exact artifact before installation. The repository includes portable runtime bundle, Homebrew, OCI and Windows installer tooling; see [Homebrew](HOMEBREW.md), [standalone distribution](STANDALONE-BINARIES.md) and [release validation](RELEASE-VALIDATION.md) for distribution-specific requirements.
+Use the [GitHub releases page](https://github.com/wbizmo/toolip/releases) for published archives. Each channel is activated only after its own verification.
+
+- [Portable archives and verified Unix/Windows installers](STANDALONE-BINARIES.md): install into a new versioned directory; remove the old directory after verification.
+- [Homebrew](HOMEBREW.md): install, upgrade and uninstall the published formula.
+- [OCI containers](OCI-DISTRIBUTION.md): build from authenticated bundles, run by digest and remove old images.
+- [Toolip Security Policy](GITHUB-ACTION.md): the GitHub Action. Upgrade by reviewing a new immutable revision; remove the workflow step to disable.
+- [Toolip Security](GITHUB-APP.md): the existing GitHub App and hosted runtime, with self-hosted operation also available. Update the verified engine/runtime; opt out or uninstall to stop scans. Public Marketplace onboarding is a separate qualification.
+- [VS Code](../integrations/vscode/README.md) and [JetBrains](../integrations/jetbrains/README.md): install a verified extension/plugin archive, upgrade using a newer verified archive, or uninstall through the IDE.
+- [MCP](MCP.md): configure the local stdio command using the verified CLI; upgrade the CLI and restart the client, or remove the client configuration.
+
+See [release validation](RELEASE-VALIDATION.md) and [Marketplace publication](MARKETPLACE.md).
 
 ## Next steps
 

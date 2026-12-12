@@ -1,4 +1,12 @@
-# Publish the GitHub Action
+# GitHub Marketplace
+
+Toolip has two separate products: **Toolip Security**, the existing GitHub App
+backed by the deployed runtime, and **Toolip Security Policy**, the composite
+GitHub Action. The App provides automated reviews and checks through a
+controlled hosted pilot; public onboarding follows Batch 20 qualification.
+The Action runs independently in a repository workflow.
+
+## Publish the GitHub Action
 
 Toolip Security Policy evaluates repository policy and exports redacted SARIF. The root [action metadata](../action.yml) defines its inputs, runtime and branding.
 
@@ -23,3 +31,13 @@ Toolip Security Policy evaluates repository policy and exports redacted SARIF. T
 [GitHub's publishing guide](https://docs.github.com/en/actions/how-tos/create-and-publish-actions/publish-in-github-marketplace) describes eligibility and the release flow. GitHub Actions use a supported Feather icon, not a custom image; the Toolip logo appears in the README.
 
 This listing is for the composite Action, not the separate managed GitHub App. Use [GitHub App setup](GITHUB-APP.md) for installation-scoped review runners.
+
+## Publish Toolip Security (GitHub App)
+
+Reuse the existing App registration and hosted runtime. Review the remaining
+public beta requirements in [Batch 20](https://github.com/wbizmo/toolip/issues/157)
+and the [App guide](GITHUB-APP.md). Confirm authorized repository selection,
+least-privilege permissions, privacy policy, support, quotas, deletion,
+tenant separation and live onboarding/uninstall evidence. Complete the free
+App listing from its own Marketplace settings only after owner approval.
+Do not create a second App or publish the Action as a substitute.

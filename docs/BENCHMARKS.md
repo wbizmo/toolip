@@ -13,7 +13,7 @@ Linux x64, Node.js 24.24.0. Exact synthetic workloads, revisions and resource me
 | 5M files, bounded stress          |                               529.307s | 10,000 samples; 100/100 planted findings                 |
 | 10M files, bounded stress         |                               792.568s | 20,000 samples; 200/200 planted findings                 |
 
-The dependency rows time graph operations. The full scorecard includes discovery, snapshot and analysis, excluding fixture preparation and cleanup. Peak sampled RSS was 3,963,342,848 bytes. Bounded stress uses sequential disjoint 100k-file shards, verifies every path and size, reads and hashes a deterministic 0.2% sample, runs local AST/secret/config checks, and removes each shard. Elapsed time includes creation, discovery, sample analysis and cleanup. Peak process RSS at 10M was 693,882,880 bytes. Planted AST cases are deliberately included in the sample. This measures cumulative stress, not a simultaneous multi-million-file tree, full security coverage, Git staging or cross-shard analysis. Full 2M scorecard attempts remained incomplete; the 24-hour soak is outstanding.
+The dependency rows time graph operations. The full scorecard includes discovery, snapshot and analysis, excluding fixture preparation and cleanup. Peak sampled RSS was 3,963,342,848 bytes. Bounded stress uses sequential disjoint 100k-file shards, verifies every path and size, reads and hashes a deterministic 0.2% sample, runs local AST/secret/config checks, and removes each shard. Elapsed time includes creation, discovery, sample analysis and cleanup. Peak process RSS at 10M was 693,882,880 bytes. Planted AST cases are deliberately included in the sample. This measures cumulative stress, not a simultaneous multi-million-file tree, full security coverage, Git staging or cross-shard analysis. Full 2M scorecard attempts remained incomplete. The owner approved the bounded 500-cycle soak as the duration-test substitute on December 12; no 24-hour soak is claimed.
 
 ### Raw measurements
 
@@ -893,3 +893,27 @@ and accuracy qualification, and larger stress tiers under #55.
 ## Batch 19 supported-scale decision — December 12, 2026
 
 The full repository benchmark tier for v3.2.1 is 1M files. The owner accepted the completed 2M-file bounded stress experiment in place of a full 2M scorecard. The 2M, 5M and 10M results measure exact inventory and file-size verification plus a deterministic 0.2% security sample; they remain separate from whole-repository analysis. See [release gate #55](https://github.com/wbizmo/toolip/issues/55) and [release validation](RELEASE-VALIDATION.md).
+
+### Accepted bounded soak (December 12, 2026)
+
+Vercel candidate `92e881e334a66a22a603f32ba6515fe791c33e35` completed 500
+offline cycles over 103 files per cycle with complete analysis and coverage.
+p50 1,352.47 ms; p95 1,566.41 ms; peak RSS 543,748,096 bytes; 50,898 snapshot
+file reuses; zero provider calls. [Run evidence](https://github.com/wbizmo/toolip/issues/55#issuecomment-7658105060).
+The owner accepted this bounded substitute for release qualification; it is
+not evidence of 24-hour continuous operation.
+
+### Final AST ordering microbenchmark (December 12, 2026)
+
+Three iterations per size, median wall time, exact candidate tree
+`e6143c7f50b116df4e81f0da9a9d83348c64a659`. Ordering outputs were identical.
+
+| Components | Previous synchronous (ms) | Deadline-controlled (ms) |
+| ---: | ---: | ---: |
+| 1,000 | 3.35 | 5.19 |
+| 10,000 | 8.80 | 33.90 |
+| 50,000 | 71.16 | 100.92 |
+| 250,000 | 308.40 | 323.77 |
+
+These are isolated ordering measurements, not whole-scanner timings.
+[Evidence](https://github.com/wbizmo/toolip/pull/181#issuecomment-7659980447).

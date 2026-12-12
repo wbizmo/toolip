@@ -45,7 +45,16 @@ Or run Toolip without a global installation:
 npx toolip@3.2.1 scan --offline --fail-on-incomplete
 ```
 
-See [installation and distribution](docs/DISTRIBUTION.md) and [runtime requirements](docs/RUNTIME-AND-DEPENDENCY-SECURITY.md).
+### Distribution channels
+
+- **Portable archives and installers:** [Linux, macOS and Windows](docs/STANDALONE-BINARIES.md).
+- **Homebrew:** [macOS and Linux tap](docs/HOMEBREW.md).
+- **OCI containers:** [Verified image build and use](docs/OCI-DISTRIBUTION.md).
+- **GitHub:** [Toolip Security App](docs/GITHUB-APP.md) and [Toolip Security Policy Action](docs/GITHUB-ACTION.md).
+- **Editors and agents:** [VS Code](integrations/vscode/README.md), [JetBrains](integrations/jetbrains/README.md) and [MCP](docs/MCP.md).
+- **Source:** [Build from source](docs/DISTRIBUTION.md#source-build).
+
+See [installation and distribution](docs/DISTRIBUTION.md) for channel availability, upgrades and removal, and [runtime requirements](docs/RUNTIME-AND-DEPENDENCY-SECURITY.md).
 
 ## Quick start
 
@@ -116,7 +125,7 @@ For offline dependency checks, provision a verified advisory snapshot as describ
 
 ### GitHub App and editors
 
-Use the [GitHub App guide](docs/GITHUB-APP.md) for self-hosted review and commit checks, or connect Toolip to your editor through [VS Code](integrations/vscode/README.md), [JetBrains](integrations/jetbrains/README.md) and [MCP](docs/MCP.md).
+Toolip Security is the GitHub App for automated PR security reviews and repository checks. Its existing hosted runtime is in controlled pilot; public Marketplace onboarding follows qualification. See the [GitHub App guide](docs/GITHUB-APP.md) for hosted and self-hosted options. Connect Toolip to your editor through [VS Code](integrations/vscode/README.md), [JetBrains](integrations/jetbrains/README.md) and [MCP](docs/MCP.md).
 
 ## Supported ecosystems
 
