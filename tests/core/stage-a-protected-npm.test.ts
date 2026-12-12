@@ -102,6 +102,7 @@ describe('protected Stage A npm configuration coverage', () => {
 describe('exact reviewed release and regression process boundaries', () => {
   it.each([
     'scripts/build-release-platform.mjs',
+    'scripts/build-runtime-bundle.mjs',
     'scripts/soak-analysis.ts',
     'tests/regressions/node-floor-script.test.ts',
     'tests/regressions/release-isolation.test.ts',
