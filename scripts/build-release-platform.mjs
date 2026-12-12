@@ -36,7 +36,7 @@ try {
     command('curl', ['--fail', '--silent', '--show-error', '--proto', '=https', '--max-time', '240', '--output', path.join(work, name), base + name]);
   }
   command('gpg', ['--batch', '--no-default-keyring', '--keyring', path.join(keys, 'gpg-only-active-keys', 'pubring.kbx'), '--verify', path.join(work, 'SHASUMS256.txt.sig'), path.join(work, 'SHASUMS256.txt')]);
-  const matches = (await readFile(path.join(work, 'SHASUMS256.txt'), 'utf8')).split(/\r?\n/u).map(line => /^([a-f0-9]{64})  ([^ ]+)$/u.exec(line)).filter(match => match?.[2] === archive);
+  const matches = (await readFile(path.join(work, 'SHASUMS256.txt'), 'utf8')).split(/\r?\n/u).map(line => /^([a-f0-9]{64}) {2}([^ ]+)$/u.exec(line)).filter(match => match?.[2] === archive);
   if (matches.length !== 1 || await hash(path.join(work, archive)) !== matches[0][1])
     throw new Error('Official runtime archive checksum mismatch');
   command('tar', ['-xf', path.join(work, archive), '-C', work]);
