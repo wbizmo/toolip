@@ -672,6 +672,43 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       ))
   )
     return false;
+  // Exact reviewed source profiles for release-only and generated test fixtures.
+  // No filename-only exception: changed source bytes or a different call list
+  // fail closed. All other static, workflow and dependency checks remain active.
+  const releaseProcessProfiles = {
+    'scripts/build-release-platform.mjs': {
+      blob: '2beeb81ab14c99bc350cf5866b8060a7503d2740',
+      methods: ['execFileSync', 'execFileSync']
+    },
+    'scripts/soak-analysis.ts': {
+      blob: '0b30fc3dcf44d6b1af41ec257d65026382d4c19d',
+      methods: ['execFileSync']
+    },
+    'tests/regressions/node-floor-script.test.ts': {
+      blob: '203a83a7a366302ba34100a0ef3b82f59424913f',
+      methods: ['spawnSync']
+    },
+    'tests/regressions/release-isolation.test.ts': {
+      blob: '18aa4fdc2c6ef790c6665ac98ba684bf85b32879',
+      methods: ['spawnSync', 'spawnSync']
+    },
+    'tests/regressions/runtime-guard-e2e.test.ts': {
+      blob: 'e8da7ffa083c4e2f2de75a5d22c2497188f202ad',
+      methods: ['spawnSync']
+    },
+    'tests/release-artifacts.test.mjs': {
+      blob: 'cae18b41c697a73f8202e2648370143821b58cb4',
+      methods: ['execFileSync']
+    }
+  };
+  if (Object.hasOwn(releaseProcessProfiles, sourcePath)) {
+    const profile = releaseProcessProfiles[sourcePath];
+    return (
+      gitBlobSha1(source) === profile.blob &&
+      calls.length === profile.methods.length &&
+      calls.every((call, index) => call.method === profile.methods[index])
+    );
+  }
   const expectedBlob = {
     'scripts/benchmark-dependency-graph.ts':
       'bb49c8e74b9f1c67b5a4d140334ee0139dc17431',
