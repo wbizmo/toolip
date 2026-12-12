@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,7 +8,6 @@ import {
 } from '../src/application/project-snapshot.js';
 import { AnalysisResultCache } from '../src/application/task-scheduler.js';
 import { buildSecurityScorecard } from '../src/application/security-scorecard.js';
-import { runGitChecked } from '../src/core/git/safe-git.js';
 import { createScannerContext } from '../src/core/scanner-context.js';
 
 function boundedInteger(
@@ -40,7 +40,7 @@ const maxRssBytes =
   1024;
 
 const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-analysis-soak-'));
-const expectedFiles = sourceFiles + 2;
+const expectedFiles = sourceFiles + 3;
 const cache = new AnalysisResultCache(Math.max(128, sourceFiles * 4));
 let previousSnapshot: ProjectSnapshot | undefined;
 const durations: number[] = [];
@@ -78,8 +78,45 @@ try {
       `export const soakValue${index} = ${index};\n`
     );
   }
-  await runGitChecked(['init', '--quiet'], { cwd: root });
-  await runGitChecked(['add', '-A'], { cwd: root });
+  await writeFile(
+    path.join(root, '.gitignore'),
+    '.env*\n*.pem\n*.key\nnode_modules/\n'
+  );
+  const home = await mkdtemp(path.join(os.tmpdir(), 'toolip-soak-git-'));
+  try {
+    const config = path.join(home, '.gitconfig');
+    await writeFile(config, '', { mode: 0o600 });
+    const gitEnvironment = {
+      PATH: process.env.PATH ?? '',
+      HOME: home,
+      USERPROFILE: home,
+      GIT_CONFIG_GLOBAL: config,
+      GIT_CONFIG_NOSYSTEM: '1',
+      GIT_TERMINAL_PROMPT: '0',
+      GIT_NO_REPLACE_OBJECTS: '1',
+      ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+      ...(process.env.WINDIR ? { WINDIR: process.env.WINDIR } : {})
+    };
+    for (const args of [
+      ['init', '--template='],
+      ['add', '-A', '--', '.']
+    ]) {
+      execFileSync(
+        'git',
+        ['-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', ...args],
+        {
+          cwd: root,
+          env: gitEnvironment,
+          timeout: 30_000,
+          maxBuffer: 1024 * 1024,
+          windowsHide: true,
+          shell: false
+        }
+      );
+    }
+  } finally {
+    await rm(home, { recursive: true, force: true });
+  }
 
   for (let iteration = 0; iteration < iterations; iteration += 1) {
     const changedIndex = iteration % sourceFiles;

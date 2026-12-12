@@ -3,7 +3,7 @@ plugins {
     id("org.jetbrains.intellij.platform") version "2.10.5"
 }
 group = "xyz.zivoralabs.toolip"
-version = "2.2.1"
+version = "3.2.1"
 repositories {
     mavenCentral()
     intellijPlatform { defaultRepositories() }

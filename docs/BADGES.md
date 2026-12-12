@@ -1,4 +1,4 @@
-# Verified scoped policy badges (candidate)
+# Verified policy badges
 
 Generate a policy report using policy check with the signed organization
 policy options and the four explicit evidence options:

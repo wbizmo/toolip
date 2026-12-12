@@ -14,6 +14,35 @@ function fixtureSource(...parts: string[]): string {
 }
 
 describe('non-executing malicious content chain analysis', () => {
+  it('retains cross-file execution coverage beyond the old 250010-file ceiling', () => {
+    const files = [
+      {
+        path: 'a/package.json',
+        content: JSON.stringify({ scripts: { prepare: 'node ../z-target.js' } })
+      },
+      ...Array.from({ length: 250_010 }, (_, index) => ({
+        path: `ordinary/file-${String(index).padStart(6, '0')}.ts`,
+        content: 'export const value = 1;'
+      })),
+      {
+        path: 'z-target.js',
+        content: fixtureSource('const code = atob(value); ', 'ev', 'al(code);')
+      }
+    ];
+    const result = analyzeMaliciousContent(files);
+    expect(result.coverage.state).toBe('complete');
+    expect(result.filesScanned).toBe(files.length);
+    expect(
+      result.findings.some(
+        (finding) =>
+          finding.ruleId === 'TLP-MAL-001' &&
+          (finding.metadata?.trace as string[] | undefined)?.includes(
+            'z-target.js'
+          )
+      )
+    ).toBe(true);
+  }, 120_000);
+
   it('measures a fixed benign and suspicious fixture corpus without running files', () => {
     const corpus = [
       {

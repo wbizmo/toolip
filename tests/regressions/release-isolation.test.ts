@@ -45,6 +45,54 @@ afterEach(() => {
 });
 
 describe('release isolation policy (regression for Batch 00)', () => {
+  it('pins the release runtime and never installs a floating global npm CLI', () => {
+    for (const file of ['github-release.yml', 'publish.yml']) {
+      const workflow = parse(
+        readFileSync(path.join('.github/workflows', file), 'utf8')
+      );
+      expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch']);
+      for (const job of Object.values(workflow.jobs) as {
+        steps?: {
+          uses?: string;
+          run?: string;
+          with?: Record<string, unknown>;
+        }[];
+      }[]) {
+        for (const step of job.steps ?? []) {
+          if (String(step.uses ?? '').startsWith('actions/setup-node@')) {
+            expect(step.with?.['node-version']).toBe('24.24.0');
+            expect(step.with?.['check-latest']).toBe(false);
+          }
+          expect(String(step.run ?? '')).not.toMatch(
+            /npm\\s+install\\s+--global/u
+          );
+        }
+      }
+    }
+  });
+
+  it('does not build or install dependencies in a release write-token job', () => {
+    const workflow = parse(
+      readFileSync('.github/workflows/github-release.yml', 'utf8')
+    );
+    const jobs = Object.values(workflow.jobs) as {
+      permissions?: Record<string, string>;
+      steps?: { run?: string }[];
+    }[];
+    const privileged = jobs.filter((job) =>
+      Object.values(job.permissions ?? {}).includes('write')
+    );
+    expect(privileged.length).toBeGreaterThan(0);
+    for (const job of privileged) {
+      const commands = (job.steps ?? [])
+        .map((step) => step.run ?? '')
+        .join('\n');
+      expect(commands).not.toMatch(
+        /npm\s+(?:ci|install|run\s+build|run\s+release:check)\b/u
+      );
+    }
+  });
+
   it('accepts the repository workflows', () => {
     const result = spawnSync(process.execPath, [script], { encoding: 'utf8' });
     expect(result.stderr).toBe('');

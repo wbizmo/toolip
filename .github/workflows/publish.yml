@@ -45,11 +45,17 @@ jobs:
       - name: Use Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: 24
+          node-version: '24.24.0'
+          check-latest: false
           package-manager-cache: false
 
-      - name: Use current npm CLI
-        run: npm install --global "npm@^11.5.1"
+      - name: Verify bundled runtime and npm CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/verify-node.mjs
+          npm --version
+          node scripts/read-release-metadata.mjs runtime
 
       - name: Verify requested package version
         uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
@@ -88,11 +94,14 @@ jobs:
               core.setFailed('The release tag must reference this exact main commit.');
               return;
             }
-            await github.rest.repos.getReleaseByTag({
+            const { data: release } = await github.rest.repos.getReleaseByTag({
               owner: context.repo.owner,
               repo: context.repo.repo,
               tag
             });
+            if (release.draft || release.prerelease || release.immutable !== true) {
+              core.setFailed('Expected an immutable stable GitHub release.');
+            }
 
       - name: Check npm version availability
         id: availability
@@ -116,6 +125,32 @@ jobs:
         if: steps.availability.outputs.should_publish == 'true'
         run: npm run release:check
 
+      - name: Retrieve the verified released tarball
+        if: steps.availability.outputs.should_publish == 'true'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { execFileSync } = require('node:child_process');
+            const { createHash } = require('node:crypto');
+            const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid version');
+            const repoName = context.repo.owner + '/' + context.repo.repo;
+            const run = (file, argv) => execFileSync(file, argv, { stdio: 'inherit', timeout: 120000 });
+            fs.mkdirSync('verified-release');
+            run('gh', ['release', 'download', 'v' + version, '--dir', 'verified-release', '--repo', repoName]);
+            for (const name of fs.readdirSync('verified-release')) {
+              run('gh', ['attestation', 'verify', 'verified-release/' + name, '--repo', repoName, '--signer-workflow', repoName + '/.github/workflows/github-release.yml', '--source-digest', context.sha, '--deny-self-hosted-runners']);
+            }
+            const digest = createHash('sha256').update(fs.readFileSync('verified-release/release-manifest.json')).digest('hex');
+            const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();
+            run('node', ['scripts/verify-release-artifacts.mjs', 'verified-release', version, context.sha, tree, digest]);
+            const tarball = 'toolip-' + version + '.tgz';
+            fs.copyFileSync('verified-release/' + tarball, tarball);
+            run('node', ['scripts/verify-tarball.mjs', tarball]);
+
       - name: Attest and verify the exact packed release candidate
         if: steps.availability.outputs.should_publish == 'true'
         shell: bash
@@ -135,9 +170,7 @@ jobs:
             --source-repository "$SOURCE_REPOSITORY" \
             --source-commit "$SOURCE_COMMIT" > "$SUMMARY"
 
-          SCANNER_DIGEST="$(node -p \
-            "JSON.parse(require('node:fs').readFileSync(process.argv[1], 'utf8')).scannerArtifactSha256" \
-            "$SUMMARY")"
+          SCANNER_DIGEST="$(node scripts/read-release-metadata.mjs scanner-digest "$SUMMARY")"
           node dist/src/index.js npm-attestation verify \
             --tarball "$TARBALL" \
             --bundle "$BUNDLE" \

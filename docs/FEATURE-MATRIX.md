@@ -1,10 +1,10 @@
-# Batch 18 feature matrix (unreleased)
+# Feature overview
 
-| Feature                   | Implemented candidate boundary                                    | Acceptance limitation                                                                                                    |
-| ------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| AI explanation / proposal | Local report; opt-in loopback model; single-line dry-run proposal | No model inference claim from protocol fixtures; no auto apply                                                           |
-| External vault            | Provider-specific scoped read/list/write/rotation request         | Native provider permissions and actual rotation are independently qualified                                              |
-| Offline scan              | Explicit offline provider controls and privacy inventory          | Distribution and cross-platform egress qualification required                                                            |
-| Multi-source intelligence | OSV exact matching; opt-in GHSA/NVD evidence; signed cache        | Strict independent GHSA comparator coverage is limited to supported numeric-release intervals; unsupported means unknown |
-
-All new features are development candidates, not published v2.2.1 capabilities.
+| Feature                       | How to use it                                                                                 |
+| ----------------------------- | --------------------------------------------------------------------------------------------- |
+| Local security scanning       | [CLI reference](CLI-REFERENCE.md)                                                             |
+| Dependency intelligence       | [Vulnerability intelligence](VULNERABILITY-INTELLIGENCE.md) and [ecosystems](ECOSYSTEMS.md)   |
+| AI explanations and proposals | Local report explanations; optional loopback model; dry-run proposals without automatic edits |
+| External vault                | Scoped provider operations via `toolip external-vault --help`                                 |
+| Offline scanning              | [Advisory snapshots](ADVISORY-SNAPSHOTS.md) and [privacy](PRIVACY-AND-EGRESS.md)              |
+| Policy and evidence           | [Policy](POLICY-AS-CODE.md), [signed evidence](SIGNED-EVIDENCE.md)                            |

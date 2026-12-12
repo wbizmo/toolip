@@ -16,107 +16,187 @@ permissions:
   contents: read
 
 jobs:
-  release:
-    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
+  bundles:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.confirmation == 'release toolip'
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
-    permissions:
-      contents: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            platform: linux-x64
+          - runner: ubuntu-24.04-arm
+            platform: linux-arm64
+          - runner: macos-15-intel
+            platform: darwin-x64
+          - runner: macos-15
+            platform: darwin-arm64
+          - runner: windows-latest
+            platform: win32-x64
     steps:
-      - name: Require explicit release authorization
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
-        env:
-          RELEASE_CONFIRMATION: ${{ inputs.confirmation }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          script: |
-            if (process.env.RELEASE_CONFIRMATION !== 'release toolip') {
-              core.setFailed('Exact release authorization text required.');
-            }
-
-      - name: Checkout verified main commit
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
           persist-credentials: false
-
-      - name: Use Node.js 24
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: 24
-          cache: npm
-
-      - name: Verify requested release metadata
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+          node-version: '24.24.0'
+          check-latest: false
+      - name: Verify source and runtime identity
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
         env:
-          REQUESTED_VERSION: ${{ inputs.version }}
-        with:
-          script: |
-            const fs = require('node:fs');
-            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-            const version = process.env.REQUESTED_VERSION;
-            const notesPath = `RELEASE_NOTES_v${pkg.version}.md`;
-            if (version !== pkg.version) {
-              core.setFailed('Requested version does not match package.json.');
-              return;
-            }
-            if (!fs.existsSync(notesPath)) {
-              core.setFailed(`Missing ${notesPath}`);
-              return;
-            }
-            const changelog = fs.readFileSync('CHANGELOG.md', 'utf8');
-            if (!changelog.includes(`## ${version} -`)) {
-              core.setFailed(`CHANGELOG.md does not contain ## ${version} -`);
-              return;
-            }
-            if (!/^# .+$/u.test(fs.readFileSync(notesPath, 'utf8').split(/\r?\n/u, 1)[0] ?? '')) {
-              core.setFailed('Release notes must begin with a Markdown H1 title.');
-            }
-
-      - name: Install exact dependencies
-        run: npm ci --ignore-scripts
-
-      - name: Verify release candidate
-        run: npm run release:check
-
-      - name: Create tag and GitHub release
-        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+          EXPECTED_PLATFORM: ${{ matrix.platform }}
         with:
           script: |
             const fs = require('node:fs');
             const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-            const tag = `v${version}`;
+            if (version !== context.payload.inputs.version || process.platform + '-' + process.arch !== process.env.EXPECTED_PLATFORM) throw new Error('Release source or platform mismatch');
+      - run: node scripts/verify-node.mjs
+      - run: npm ci --ignore-scripts
+      - run: npm audit signatures
+      - run: npm run build
+      - run: node scripts/build-release-platform.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: bundle-${{ matrix.platform }}
+          path: release-assets/
+          if-no-files-found: error
+
+  assemble:
+    needs: bundles
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.confirmation == 'release toolip'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.24.0'
+          check-latest: false
+      - name: Verify requested release metadata
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            if (version !== context.payload.inputs.version || !/^\d+\.\d+\.\d+$/.test(version) || !fs.readFileSync('CHANGELOG.md', 'utf8').includes('## ' + version + ' -') || !fs.readFileSync('RELEASE_NOTES_v' + version + '.md', 'utf8').startsWith('# ')) throw new Error('Release metadata mismatch');
+      - run: node scripts/verify-node.mjs
+      - run: npm ci --ignore-scripts
+      - run: npm audit signatures
+      - run: npm run release:check
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: bundle-*
+          path: release-assets
+          merge-multiple: true
+      - name: Assemble and verify complete asset set
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          cp "toolip-${VERSION}.tgz" release-assets/
+          npm sbom --omit=dev --sbom-format=cyclonedx > "release-assets/toolip-${VERSION}.cdx.json"
+          npm sbom --omit=dev --sbom-format=spdx > "release-assets/toolip-${VERSION}.spdx.json"
+          node scripts/create-release-manifest.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: release-candidate
+          path: release-assets/
+          if-no-files-found: error
+
+  attest:
+    needs: assemble
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.confirmation == 'release toolip'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-candidate
+          path: release-assets
+      - name: Attest release assets
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a
+        with:
+          subject-path: release-assets/*
+  release:
+    needs: attest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && inputs.confirmation == 'release toolip'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.24.0'
+          check-latest: false
+      - run: node scripts/verify-node.mjs
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: release-candidate
+          path: release-assets
+      - name: Create and verify draft release before publication
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
+        env:
+          GH_TOKEN: ${{ github.token }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { execFileSync } = require('node:child_process');
+            const { createHash } = require('node:crypto');
+            const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid version');
+            const tag = 'v' + version;
+            const repo = context.repo;
+            const args = { owner: repo.owner, repo: repo.repo, tag };
             try {
-              await github.rest.repos.getReleaseByTag({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                tag
-              });
-              core.info(`GitHub release ${tag} already exists; skipping creation.`);
-              return;
+              await github.rest.repos.getReleaseByTag(args);
+              throw new Error('Release already exists; inspect it before retrying.');
             } catch (error) {
               if (error.status !== 404) throw error;
             }
             try {
-              await github.rest.git.getRef({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                ref: `tags/${tag}`
-              });
-              core.setFailed(`Tag ${tag} exists without a matching GitHub release; refusing to overwrite it.`);
-              return;
+              await github.rest.git.getRef({ owner: repo.owner, repo: repo.repo, ref: 'tags/' + tag });
+              throw new Error('Tag already exists; refusing to overwrite.');
             } catch (error) {
               if (error.status !== 404) throw error;
             }
-            const notesPath = `RELEASE_NOTES_v${version}.md`;
-            const notes = fs.readFileSync(notesPath, 'utf8');
-            const title = notes.split(/\r?\n/u, 1)[0]?.replace(/^# /u, '').trim();
-            if (!title) throw new Error('Release notes must begin with a Markdown H1 title.');
-            await github.rest.repos.createRelease({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              tag_name: tag,
-              target_commitish: context.sha,
-              name: title,
-              body: notes
+            const run = (file, argv) => execFileSync(file, argv, { stdio: 'inherit', timeout: 120000 });
+            const repoName = repo.owner + '/' + repo.repo;
+            const assets = fs.readdirSync('release-assets').map(name => 'release-assets/' + name);
+            for (const asset of assets) {
+              run('gh', ['attestation', 'verify', asset, '--repo', repoName, '--signer-workflow', repoName + '/.github/workflows/github-release.yml', '--source-digest', context.sha, '--deny-self-hosted-runners']);
+            }
+            const draft = await github.rest.repos.createRelease({
+              owner: repo.owner, repo: repo.repo, tag_name: tag,
+              target_commitish: context.sha, name: 'Toolip ' + tag,
+              body: fs.readFileSync('RELEASE_NOTES_' + tag + '.md', 'utf8'), draft: true
             });
-            core.info(`Created ${tag} from verified commit ${context.sha}.`);
+            if (!draft.data.draft) throw new Error('Expected a draft release');
+            run('gh', ['release', 'upload', tag, ...assets, '--repo', repoName]);
+            fs.mkdirSync('downloaded-assets');
+            run('gh', ['release', 'download', tag, '--dir', 'downloaded-assets', '--repo', repoName]);
+            const digest = createHash('sha256').update(fs.readFileSync('release-assets/release-manifest.json')).digest('hex');
+            const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();
+            run('node', ['scripts/verify-release-artifacts.mjs', 'downloaded-assets', version, context.sha, tree, digest]);
+            // Create the exact tag only after the complete uploaded asset set verifies.
+            // If a tag appeared concurrently, the API rejects creation; never overwrite it.
+            await github.rest.git.createRef({
+              owner: repo.owner, repo: repo.repo, ref: 'refs/tags/' + tag, sha: context.sha
+            });
+            await github.rest.repos.updateRelease({
+              owner: repo.owner, repo: repo.repo, release_id: draft.data.id, draft: false
+            });

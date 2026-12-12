@@ -87,7 +87,7 @@ describe('runtime guard bypass regression (issue #92 review)', () => {
   });
 
   it('allows commands on patched runtimes without noise', async () => {
-    const h = build('24.22.2');
+    const h = build('24.24.0');
     await run(h, 'scan', '-o', 'out.json');
     expect(h.scan).toHaveBeenCalledOnce();
     expect(h.stderr).toEqual([]);

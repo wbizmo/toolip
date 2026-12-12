@@ -3,21 +3,53 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  assertNpmLockEntryLimit,
+  assertNpmLockByteLimit,
   readNpmDependencyGraph,
   readNpmDependencyInventory
 } from '../src/core/dependencies/inventory.js';
 
 describe('npm dependency inventory', () => {
+  it('allows the root metadata entry in addition to the exact dependency limit', () => {
+    const packages = {
+      '': { version: '1.0.0' },
+      'node_modules/a': { version: '1.0.0' },
+      'node_modules/b': { version: '1.0.0' }
+    };
+    expect(() => assertNpmLockEntryLimit(packages, 2)).not.toThrow();
+    expect(() => assertNpmLockEntryLimit(packages, 1)).toThrow('1-entry limit');
+  });
+
+  it('checks the byte budget of captured npm lockfile text including multibyte characters', () => {
+    expect(() => assertNpmLockByteLimit('abc', 3)).not.toThrow();
+    expect(() => assertNpmLockByteLimit('éé', 3)).toThrow(
+      'npm lockfile exceeds the bounded byte limit'
+    );
+  });
+
+  it('counts malformed and workspace records against the dependency limit', () => {
+    const packages = Object.assign(Object.create(null), {
+      '': {},
+      'packages/workspace': {},
+      'node_modules/broken': null
+    });
+    expect(() => assertNpmLockEntryLimit(packages, 2)).not.toThrow();
+    expect(() => assertNpmLockEntryLimit(packages, 1)).toThrow('1-entry limit');
+  });
+
   it('fails closed for authoritative shrinkwrap instead of trusting a conflicting package lock', async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-inventory-shrinkwrap-'));
+    const root = await mkdtemp(
+      path.join(os.tmpdir(), 'toolip-inventory-shrinkwrap-')
+    );
     try {
-      const lock = (version: string) => JSON.stringify({
-        lockfileVersion: 3,
-        packages: {
-          '': { dependencies: { minimist: '1.2.5' } },
-          'node_modules/minimist': { version }
-        }
-      });
+      const lock = (version: string) =>
+        JSON.stringify({
+          lockfileVersion: 3,
+          packages: {
+            '': { dependencies: { minimist: '1.2.5' } },
+            'node_modules/minimist': { version }
+          }
+        });
       await writeFile(path.join(root, 'package-lock.json'), lock('1.2.6'));
       const packageOnly = await readNpmDependencyGraph(root);
       expect(packageOnly.complete).toBe(true);
@@ -30,11 +62,13 @@ describe('npm dependency inventory', () => {
         ['package-lock.json', lock('1.2.6')],
         ['npm-shrinkwrap.json', lock('1.2.5')]
       ]);
-      await expect(readNpmDependencyGraph(root, {
-        files: [...files.keys()],
-        hasFile: (name) => files.has(name),
-        readText: (name) => files.get(name)
-      })).rejects.toMatchObject({ code: 'DEPENDENCY_LOCKFILE_UNSUPPORTED' });
+      await expect(
+        readNpmDependencyGraph(root, {
+          files: [...files.keys()],
+          hasFile: (name) => files.has(name),
+          readText: (name) => files.get(name)
+        })
+      ).rejects.toMatchObject({ code: 'DEPENDENCY_LOCKFILE_UNSUPPORTED' });
     } finally {
       await rm(root, { recursive: true, force: true });
     }

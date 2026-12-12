@@ -1,4 +1,4 @@
-# Read-only GitHub App webhook runner
+# GitHub App: repository checks and reviews
 
 Toolip can run opt-in, read-only scans for an installation-scoped repository
 allowlist. The runner accepts GitHub-signed `push` and `repository_dispatch`

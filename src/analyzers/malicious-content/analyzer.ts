@@ -25,9 +25,10 @@ type Entry = {
   suspicious: boolean;
   unknown: boolean;
 };
-// Covers the explicit 250k qualification fixture plus its bounded metadata
-// files. Byte, entrypoint and graph-work budgets remain independent caps.
-const MAX_ANALYSIS_FILES = 250_010;
+// Covers the bounded two-million-file tier plus metadata. Preserve one
+// global execution graph so references crossing file batches remain visible.
+// Byte, entrypoint and graph-work budgets remain independent hard caps.
+const MAX_ANALYSIS_FILES = 2_000_010;
 const MAX_ANALYSIS_BYTES = 256 * 1024 * 1024;
 const MAX_ANALYSIS_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_BINARY_NAMED_TEXT_PROBES = 256;
@@ -1303,24 +1304,21 @@ export function analyzeMaliciousContent(
     left.path.localeCompare(right.path)
   );
   const selectedFiles: MaliciousContentFile[] = [];
-  const paths = new Set<string>();
+  const content = new Map<string, string>();
   let bytesSelected = 0;
   for (const file of orderedFiles) {
     const bytes = Buffer.byteLength(file.content);
     if (
-      paths.has(file.path) ||
+      content.has(file.path) ||
       selectedFiles.length >= MAX_ANALYSIS_FILES ||
       bytes > MAX_ANALYSIS_FILE_BYTES ||
       bytesSelected + bytes > MAX_ANALYSIS_BYTES
     )
       continue;
-    paths.add(file.path);
+    content.set(file.path, file.content);
     selectedFiles.push(file);
     bytesSelected += bytes;
   }
-  const content = new Map(
-    selectedFiles.map((file) => [file.path, file.content])
-  );
   const disguisedTargets = extensionlessTargetIndex(selectedFiles);
   const malformed = selectedFiles.filter(malformedEntrypoint).length;
   const entryResult = scriptEntries(selectedFiles);

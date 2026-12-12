@@ -5,8 +5,8 @@ import semver from 'semver';
  * is the reviewed source of truth; a test keeps both in sync).
  */
 export const NODE_PATCH_FLOORS: Readonly<Record<number, string>> = {
-  22: '22.23.4',
-  24: '24.22.1'
+  22: '22.24.0',
+  24: '24.24.0'
 };
 
 export type RuntimeStatus =
@@ -47,7 +47,7 @@ export function assessNodeRuntime(rawVersion: string): RuntimeStatus {
       status: 'unpatched',
       version,
       floor,
-      reason: `Node.js ${version} predates the October 2026 security releases; ${floor} or newer is required for this line.`
+      reason: `Node.js ${version} predates the December 2026 security releases; ${floor} or newer is required for this line.`
     };
   }
 

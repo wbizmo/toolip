@@ -16,13 +16,13 @@ Before beginning:
 
 ## Supported runtime
 
-`package.json#engines.node` is authoritative. The unreleased v3.2.1 branch declares the range below (the published v2.2.1 declares `>=22 <25`):
+`package.json#engines.node` defines the supported runtime range for v3.2.1:
 
 ```text
-^22.23.4 || >=24.22.1 <25
+^22.24.0 || >=24.24.0 <25
 ```
 
-The floors are the Node.js releases that contain the October 2026 security fixes (22.23.4, 24.22.1; 24.22.2+ recommended) and are tracked in `security/runtime-floors.json`. `engines` alone does not block installs, so the CLI also refuses to run on unpatched runtimes (see `docs/RUNTIME-AND-DEPENDENCY-SECURITY.md`). CI executes the newest Node.js 22 and 24 releases (`check-latest`) on Ubuntu, macOS, and Windows and runs `scripts/verify-node.mjs` so an unsupported or unpatched runtime fails the job.
+The floors are the Node.js releases that contain the December 2026 security fixes (22.24.0 and 24.24.0) and are tracked in `security/runtime-floors.json`. `engines` alone does not block installs, so the CLI also refuses to run on unpatched runtimes (see `docs/RUNTIME-AND-DEPENDENCY-SECURITY.md`). CI executes the newest Node.js 22 and 24 releases (`check-latest`) on Ubuntu, macOS, and Windows and runs `scripts/verify-node.mjs` so an unsupported or unpatched runtime fails the job.
 
 ## Mandatory verification
 
@@ -73,26 +73,26 @@ The release guard verifies the exact npm tarball, including:
 
 The [Toolip v3.2.1 implementation schedule](docs/V3.2.1-IMPLEMENTATION.md) has 20 separately reviewed PR batches. A branch push or PR merge to `main` must **never** invoke npm publishing or GitHub release creation. Fully resolved GitHub issues close on merge, not when a PR is opened.
 
-Normal CI (`.github/workflows/ci.yml`, cross-platform build/test/coverage and packed-artifact verification) and the independent `pr-quality.yml` (typecheck, compiler-backed quality, Biome lint, Prettier formatting, workflow and lockfile policy, actionlint, build/tests/coverage, production and full dependency audit with registry signature verification, and Gitleaks) run without npm credentials. CodeQL runs from the single `codeql.yml` workflow on PRs, pushes to `main` and weekly, so PR alerts compare against main's baseline (a separate PR-only CodeQL job made GitHub report "1 configuration not found"). The combined development branch gates CI and PR-quality jobs on Stage A's immutable-object scan; all `npm ci` commands also use `--ignore-scripts`, which does not prevent later repository-controlled commands from running. Stage A remains incomplete pending artifact/provenance scanning and external branch-protection verification (see SECURITY.md). `audit.yml` re-runs the full dependency audit and signature verification on every push to `main` and weekly, because advisories appear against unchanged code. `scripts/verify-workflows.mjs` fails CI if any workflow other than the two manual release workflows can publish, tag or read release secrets, if any action is not pinned to a full commit SHA, or if write permissions are declared at workflow level. The package version and current-release docs remain truthful for v2.2.1 until final release preparation.
+Normal CI (`.github/workflows/ci.yml`, cross-platform build/test/coverage and packed-artifact verification) and the independent `pr-quality.yml` (typecheck, compiler-backed quality, Biome lint, Prettier formatting, workflow and lockfile policy, actionlint, build/tests/coverage, production and full dependency audit with registry signature verification, and Gitleaks) run without npm credentials. CodeQL runs from the single `codeql.yml` workflow on PRs, pushes to `main` and weekly, so PR alerts compare against main's baseline (a separate PR-only CodeQL job made GitHub report "1 configuration not found"). The combined development branch gates CI and PR-quality jobs on Stage A's immutable-object scan; all `npm ci` commands also use `--ignore-scripts`, which does not prevent later repository-controlled commands from running. Stage A remains incomplete pending artifact/provenance scanning and external branch-protection verification (see SECURITY.md). `audit.yml` re-runs the full dependency audit and signature verification on every push to `main` and weekly, because advisories appear against unchanged code. `scripts/verify-workflows.mjs` fails CI if any workflow other than the two manual release workflows can publish, tag or read release secrets, if any action is not pinned to a full commit SHA, or if write permissions are declared at workflow level. Publish the versioned documentation together with the matching approved release artifact.
 
 ## Manual GitHub release
 
-`.github/workflows/github-release.yml` has **only** the `workflow_dispatch` trigger and accepts an exact version plus the confirmation `release toolip`. It must run on `main`, verify matching `package.json`, changelog and release notes, and pass `npm run release:check` before creating the tag and GitHub release. Do not dispatch before every v3.2.1 batch is approved and merged.
+`.github/workflows/github-release.yml` has **only** the `workflow_dispatch` trigger and accepts an exact version plus the confirmation `release toolip`. It must run on `main`, verify matching `package.json`, changelog and release notes, and pass `npm run release:check`. The native matrix builds five portable archives from the signed Node.js 24.24.0 upstream distribution. A read-only assembly job produces the npm tarball, CycloneDX and SPDX SBOMs, and SHA-256 manifest. A separate attestation job signs the assets without repository write permission. The final release job verifies the draft release downloads and only then publishes the release; it does not install dependencies or execute a package build. Enable immutable releases in repository settings before dispatch. Dispatch after the pre-release batches through 19 are approved and merged. The managed GitHub App in Batch 20 is a separate post-release initiative.
 
 ## Manual npm publication
 
-`.github/workflows/publish.yml` also has **only** `workflow_dispatch`; it is not triggered by PRs or merges. It requires an exact version, `publish toolip` confirmation, `main`, an existing verified GitHub release with tag matching the exact HEAD commit, an unpublished npm version, and the packed package verification guard. The `npm-release` environment should have required reviewers configured by a repository administrator.
+`.github/workflows/publish.yml` also has **only** `workflow_dispatch`; it is not triggered by PRs or merges. It requires an exact version, `publish toolip` confirmation, `main`, an existing verified GitHub release with tag matching the exact HEAD commit, an unpublished npm version, and the packed package verification guard. The publishing job downloads and independently verifies the exact attested release assets and publishes the matching tarball. The `npm-release` environment should have required reviewers configured by a repository administrator.
 
 `publish.yml` no longer reads `NPM_TOKEN`. It publishes with npm trusted publishing: the job requests a GitHub OIDC identity (`id-token: write`, granted only to that job), npm exchanges it for a short-lived publish credential and attaches provenance. **Prerequisite (owner action, not verifiable from the repository):** register `wbizmo/toolip` + `publish.yml` + environment `npm-release` as a trusted publisher in the npm package settings, and remove any stored `NPM_TOKEN` secret. Until that is configured the workflow fails closed rather than falling back to a token. Issue [#55](https://github.com/wbizmo/toolip/issues/55) stays open until a real trusted publish has been verified. A named GitHub environment has **no mandatory review** unless the environment's protection rules are actually configured.
 
 ## Final release sequence
 
-1. Complete, review and merge all 20 PR batches with clean quality/security and Node/OS verification. Update master epic #88, and confirm every original implementation issue is closed.
+1. Complete, review and merge all applicable pre-release batches (00–19 and 18A) with clean quality/security and Node/OS verification. Update master epic #88, and confirm every original implementation issue is closed.
 2. In the final release PR, set version to `3.2.1` in `package.json`, synchronize `package-lock.json`, update README and living docs, create the changelog entry and `RELEASE_NOTES_v3.2.1.md`.
 3. Validate advisories, the benchmark/fuzzing budgets, packed tarball installation, CLI smoke tests, signatures/provenance, cross-platform CI and `npm run release:check`.
 4. Obtain explicit owner approval for public release.
-5. Manually dispatch `github-release.yml` on `main` with version `3.2.1` and confirmation `release toolip`. Verify tag `v3.2.1` points to the intended exact commit.
-6. Separately manually dispatch `publish.yml` on `main` with version `3.2.1` and `publish toolip`. Verify installed package, registry version and provenance after publishing.
+5. Freeze `main` at the approved release commit until npm publication completes. Do not merge or push other changes during this window. Manually dispatch `github-release.yml` on `main` with version `3.2.1` and confirmation `release toolip`. Verify tag `v3.2.1` points to the intended exact commit.
+6. Confirm `main` still points to the immutable release tag. If it has advanced, stop and prepare a separately approved new version rather than moving the tag. Separately manually dispatch `publish.yml` on `main` with version `3.2.1` and `publish toolip`. Verify installed package, registry version and provenance after publishing.
 
 ## Emergency exceptions
 

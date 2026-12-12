@@ -68,7 +68,7 @@ describe('real CLI entry point on a simulated unpatched runtime (issue #92)', ()
   }, 30_000);
 
   it('runs normally on a patched runtime without a warning', () => {
-    const result = cli('24.22.2', '--version');
+    const result = cli('24.24.0', '--version');
     expect(result.status).toBe(0);
     expect(result.stderr).toBe('');
   }, 30_000);

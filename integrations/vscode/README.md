@@ -1,6 +1,16 @@
-# Toolip Security (candidate)
+# Toolip Security for VS Code
 
-Local JS/TS document diagnostics, including unsaved editor buffers. Configure trusted absolute Node and Toolip CLI paths in User Settings; the extension rejects workspace-local executables and never reads workspace settings for execution. It is disabled in untrusted workspaces. No telemetry, downloads, external API, or source-code execution. Diagnostics use document-only AST rules; cross-file policy and dependency coverage are explicitly not evaluated. One debounced worker, eight-second deadline, bounded input/output and revision checks. No automatic code edits. VS Code host acceptance and signed VSIX distribution remain required before release.
+Scan JavaScript and TypeScript as you edit, including unsaved changes. Toolip runs locally with no telemetry or source uploads.
+
+## Setup
+
+In VS Code User Settings, configure absolute paths to a trusted Node.js executable and Toolip CLI outside the workspace. Open a trusted workspace to enable diagnostics.
+
+The extension uses document-level AST rules with one debounced worker, an eight-second deadline and revision checks. Run the CLI for cross-file, dependency and policy analysis. Diagnostics never modify your code.
+
+## Distribution
+
+VSIX signing and installed-host verification are tracked in the [release validation guide](../../docs/RELEASE-VALIDATION.md).
 
 ## License
 

@@ -93,6 +93,31 @@ export async function createRuntimeBundle({
     if ((await sha256(embedded)) !== expectedSha256)
       throw new Error('Runtime digest changed while copying.');
     if (process.platform !== 'win32') await chmod(embedded, 0o755);
+    const node = await realpath(process.execPath);
+    const nodeRoot = path.dirname(node);
+    const npmCli = path.resolve(
+      nodeRoot,
+      process.platform === 'win32'
+        ? 'node_modules/npm/bin/npm-cli.js'
+        : '../lib/node_modules/npm/bin/npm-cli.js'
+    );
+    if ((await realpath(npmCli)) !== npmCli || !(await lstat(npmCli)).isFile())
+      throw new Error('Official Node runtime npm CLI not found.');
+    const privateHome = path.join(tmp, 'build-home');
+    await mkdir(privateHome);
+    const emptyUser = path.join(privateHome, 'user.npmrc');
+    const emptyGlobal = path.join(privateHome, 'global.npmrc');
+    await writeFile(emptyUser, '', { flag: 'wx', mode: 0o600 });
+    await writeFile(emptyGlobal, '', { flag: 'wx', mode: 0o600 });
+    const env = {
+      PATH: nodeRoot,
+      HOME: privateHome,
+      USERPROFILE: privateHome,
+      ...(process.env.SystemRoot ? { SystemRoot: process.env.SystemRoot } : {}),
+      ...(process.env.WINDIR ? { WINDIR: process.env.WINDIR } : {}),
+      TEMP: privateHome,
+      TMP: privateHome
+    };
     const version = execFileSync(
       embedded,
       [
@@ -102,7 +127,9 @@ export async function createRuntimeBundle({
       {
         encoding: 'utf8',
         timeout: 10000,
-        env: { PATH: process.env.PATH ?? '' }
+        env,
+        shell: false,
+        windowsHide: true
       }
     ).trim();
     const identity = JSON.parse(version);
@@ -135,20 +162,30 @@ export async function createRuntimeBundle({
     // Reproduce the runtime dependency graph in this isolated trusted build directory.
     // The builder itself must have a patched Node/npm and registry access.
     execFileSync(
-      process.platform === 'win32' ? 'npm.cmd' : 'npm',
+      node,
       [
+        npmCli,
         'ci',
         '--omit=dev',
         '--ignore-scripts',
         '--no-audit',
         '--no-fund',
-        '--bin-links=false'
+        '--bin-links=false',
+        '--registry=https://registry.npmjs.org/',
+        '--userconfig',
+        emptyUser,
+        '--globalconfig',
+        emptyGlobal,
+        '--cache',
+        path.join(privateHome, 'npm-cache')
       ],
       {
         cwd: app,
         stdio: 'inherit',
         timeout: 180000,
-        shell: process.platform === 'win32'
+        env,
+        shell: false,
+        windowsHide: true
       }
     );
     const launch = process.platform === 'win32' ? 'toolip.cmd' : 'toolip';
@@ -169,9 +206,10 @@ export async function createRuntimeBundle({
     const actual = execFileSync(
       embedded,
       [path.join(app, 'dist', 'src', 'index.js'), '--version'],
-      { encoding: 'utf8', timeout: 15000 }
+      { encoding: 'utf8', timeout: 15000, env, shell: false, windowsHide: true }
     ).trim();
     if (actual !== pkg.version) throw new Error('Bundle CLI version mismatch.');
+    await rm(privateHome, { recursive: true, force: true });
     const entries = await manifestEntries(tmp);
     const manifest = {
       schema: 'toolip.dev/runtime-bundle/v1',

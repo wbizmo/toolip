@@ -2,13 +2,15 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   analyzeAstProjectInWorker,
   planAstProjectInWorker,
-  getAstWorkerQueueMetrics
+  getAstWorkerQueueMetrics,
+  orderAstComponentsWithinBudget
 } from '../../src/analyzers/ast/project-analysis-worker-client.js';
 import {
   analyzeAstProjectByComponents,
   analyzeAstSource,
   createAstProjectAnalysis,
   planAstProjectComponents,
+  partitionIndependentAstInputs,
   transitiveImportDigests,
   type AstProjectInput
 } from '../../src/analyzers/ast/source-analysis.js';
@@ -33,6 +35,117 @@ const inputs: AstProjectInput[] = [
 ];
 
 describe('killable AST project analysis', () => {
+  it('partitions only proven independent modules with exact findings and digest parity', async () => {
+    const modules: AstProjectInput[] = Array.from(
+      { length: 7 },
+      (_, index) => ({
+        filePath: `src/module-${index}.ts`,
+        absolutePath: `/tmp/ast-partition/src/module-${index}.ts`,
+        content:
+          index === 0
+            ? 'import { exec } from "node:child_process"; export const result = exec(process.env.INPUT ?? "");'
+            : 'export const value = 1;'
+      })
+    );
+    const batches = await partitionIndependentAstInputs(modules, 3);
+    expect(batches?.map((batch) => batch.length)).toEqual([3, 3, 1]);
+    const expected = analyzeAstProjectByComponents(modules);
+    const findings = new Map();
+    const components = new Map();
+    const dependencies = new Map();
+    for (const batch of batches ?? []) {
+      const actual = analyzeAstProjectByComponents(batch);
+      for (const [key, value] of actual.findingsByPath)
+        findings.set(key, value);
+      for (const [key, value] of actual.componentDigests)
+        components.set(key, value);
+      for (const [key, value] of actual.dependencyDigests)
+        dependencies.set(key, value);
+    }
+    expect(findings).toEqual(expected.findingsByPath);
+    expect(components).toEqual(expected.componentDigests);
+    expect(dependencies).toEqual(expected.dependencyDigests);
+  });
+
+  it('refuses unsafe partitioning of connected, ambient, script or referenced inputs', async () => {
+    const safe: AstProjectInput = {
+      filePath: 'src/safe.ts',
+      absolutePath: '/tmp/ast-partition/src/safe.ts',
+      content: 'export const safe = 1;'
+    };
+    for (const content of [
+      'import { safe } from "./safe.js"; export const value = safe;',
+      'export {}; declare global { interface Shared {} }',
+      'interface Shared {}',
+      '/// <reference path="./safe.ts" />\nexport const value = 1;',
+      'import "third-party"; export const value = 1;',
+      'import cp = require("./bridge.cjs"); export const value = cp;',
+      'export type T = import("./safe.js").T;',
+      'export {}; const target = "./safe.js"; require(target);',
+      'export {}; const target = "./safe.js"; void import(target);',
+      'export {}; require();'
+    ]) {
+      expect(
+        await partitionIndependentAstInputs(
+          [
+            safe,
+            {
+              filePath: 'src/other.ts',
+              absolutePath: '/tmp/ast-partition/src/other.ts',
+              content
+            }
+          ],
+          1
+        )
+      ).toBeUndefined();
+    }
+    expect(
+      await partitionIndependentAstInputs([safe, safe], 1)
+    ).toBeUndefined();
+  });
+
+  it.each([planAstProjectInWorker, analyzeAstProjectInWorker])(
+    'rejects connected partition candidates inside the worker',
+    async (run) => {
+      await expect(run(inputs, { timeoutMs: 20_000 }, true)).rejects.toThrow(
+        /cannot be partitioned/
+      );
+      expect(getAstWorkerQueueMetrics()).toMatchObject({
+        active: 0,
+        queued: 0
+      });
+    },
+    25_000
+  );
+
+  it.each([planAstProjectInWorker, analyzeAstProjectInWorker])(
+    'terminates independent partition proof when cancelled',
+    async (run) => {
+      const controller = new AbortController();
+      const result = run(
+        [
+          {
+            filePath: 'src/proof.ts',
+            absolutePath: '/tmp/ast-partition/proof.ts',
+            content: 'export const value = 1;'
+          }
+        ],
+        {
+          signal: controller.signal,
+          timeoutMs: 20_000,
+          onWorkerStarted: () => controller.abort()
+        },
+        true
+      );
+      await expect(result).rejects.toMatchObject({ name: 'AbortError' });
+      expect(getAstWorkerQueueMetrics()).toMatchObject({
+        active: 0,
+        queued: 0
+      });
+    },
+    25_000
+  );
+
   it('plans independent modules beyond the single-program byte budget', () => {
     const padding = '/*' + 'x'.repeat(1024 * 1024) + '*/';
     const largeInputs = Array.from({ length: 65 }, (_, index) => ({
@@ -474,4 +587,33 @@ describe('killable AST project analysis', () => {
     await workerStarted;
     await expect(planning).rejects.toMatchObject({ name: 'AbortError' });
   }, 25_000);
+});
+
+describe('bounded final component ordering', () => {
+  it('matches stable ordering across multiple runs', async () => {
+    const components = Array.from({ length: 5000 }, (_, index) => [
+      'src/' + String((index * 137) % 5000).padStart(5, '0') + '.ts'
+    ]);
+    const expected = [...components].sort((left, right) =>
+      (left[0] ?? '').localeCompare(right[0] ?? '')
+    );
+    expect(
+      await orderAstComponentsWithinBudget(components, () => 1000)
+    ).toEqual(expected);
+  });
+  it('rejects a deadline exhausted during the final ordering', async () => {
+    const components = Array.from({ length: 5000 }, (_, index) => [
+      'src/' + index
+    ]);
+    let checks = 0;
+    await expect(
+      orderAstComponentsWithinBudget(components, () => {
+        if (++checks === 8)
+          throw Object.assign(new Error('deadline exhausted'), {
+            name: 'TimeoutError'
+          });
+        return 1;
+      })
+    ).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
 });
