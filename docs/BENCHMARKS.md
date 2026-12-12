@@ -4,14 +4,14 @@
 
 Linux x64, Node.js 24.24.0. Exact synthetic workloads, revisions and resource measurements are recorded in the JSONL evidence.
 
-| Workload | Measured wall time | Result |
-| --- | ---: | --- |
-| 500k npm dependencies, converging | 62.332s shared / 75.229s independent | Complete; 500,001 edges |
-| 1M npm dependencies, wide | 121.146s shared / 148.841s independent | Complete; 1M edges |
-| 1M source files, cold scorecard | 870.037s | 1,000,003 eligible and scanned; 100/100 planted findings |
-| 2M files, bounded stress | 211.854s | 4,000 samples; 40/40 planted findings |
-| 5M files, bounded stress | 529.307s | 10,000 samples; 100/100 planted findings |
-| 10M files, bounded stress | 792.568s | 20,000 samples; 200/200 planted findings |
+| Workload                          |                     Measured wall time | Result                                                   |
+| --------------------------------- | -------------------------------------: | -------------------------------------------------------- |
+| 500k npm dependencies, converging |   62.332s shared / 75.229s independent | Complete; 500,001 edges                                  |
+| 1M npm dependencies, wide         | 121.146s shared / 148.841s independent | Complete; 1M edges                                       |
+| 1M source files, cold scorecard   |                               870.037s | 1,000,003 eligible and scanned; 100/100 planted findings |
+| 2M files, bounded stress          |                               211.854s | 4,000 samples; 40/40 planted findings                    |
+| 5M files, bounded stress          |                               529.307s | 10,000 samples; 100/100 planted findings                 |
+| 10M files, bounded stress         |                               792.568s | 20,000 samples; 200/200 planted findings                 |
 
 The dependency rows time graph operations. The full scorecard includes discovery, snapshot and analysis, excluding fixture preparation and cleanup. Peak sampled RSS was 3,963,342,848 bytes. Bounded stress uses sequential disjoint 100k-file shards, verifies every path and size, reads and hashes a deterministic 0.2% sample, runs local AST/secret/config checks, and removes each shard. Elapsed time includes creation, discovery, sample analysis and cleanup. Peak process RSS at 10M was 693,882,880 bytes. Planted AST cases are deliberately included in the sample. This measures cumulative stress, not a simultaneous multi-million-file tree, full security coverage, Git staging or cross-shard analysis. Full 2M scorecard attempts remained incomplete; the 24-hour soak is outstanding.
 

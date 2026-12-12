@@ -118,14 +118,14 @@ Use the [GitHub App guide](docs/GITHUB-APP.md) for self-hosted review and commit
 
 ## Supported ecosystems
 
-| Ecosystem | Inputs |
-| --- | --- |
-| JavaScript / TypeScript | npm, pnpm, Yarn lockfiles; source AST |
-| Python | requirements, pip-tools, Poetry, uv |
-| Go | modules, workspaces, resolved graph evidence |
-| Rust | Cargo manifests, lockfiles, target profiles |
-| Java | Maven and Gradle resolved graph evidence |
-| PHP | Composer manifests and lockfiles, including Laravel |
+| Ecosystem               | Inputs                                              |
+| ----------------------- | --------------------------------------------------- |
+| JavaScript / TypeScript | npm, pnpm, Yarn lockfiles; source AST               |
+| Python                  | requirements, pip-tools, Poetry, uv                 |
+| Go                      | modules, workspaces, resolved graph evidence        |
+| Rust                    | Cargo manifests, lockfiles, target profiles         |
+| Java                    | Maven and Gradle resolved graph evidence            |
+| PHP                     | Composer manifests and lockfiles, including Laravel |
 
 See [ecosystem support](docs/ECOSYSTEMS.md) for exact resolution requirements.
 
@@ -133,16 +133,16 @@ See [ecosystem support](docs/ECOSYSTEMS.md) for exact resolution requirements.
 
 Measured on deterministic synthetic workloads. Timings are elapsed wall time.
 
-| Workload | Time | Result |
-| --- | ---: | --- |
-| 100k source files, repeated cold / warm p95 | 40.86s / 14.59s | Full scorecard |
-| 250k source files, repeated cold / warm p95 | 117.61s / 43.06s | Full scorecard |
-| 500k npm dependencies, converging graph | 62.33s | Complete shared graph |
-| 1M npm dependencies, wide graph | 121.15s | Complete shared graph |
-| 1M source files, cold | 870.04s | Full scorecard; 100/100 planted findings |
-| 2M files, bounded stress | 211.85s | 4,000 security samples; 40/40 planted findings |
-| 5M files, bounded stress | 529.31s | 10,000 security samples; 100/100 planted findings |
-| 10M files, bounded stress | 792.57s | 20,000 security samples; 200/200 planted findings |
+| Workload                                    |             Time | Result                                            |
+| ------------------------------------------- | ---------------: | ------------------------------------------------- |
+| 100k source files, repeated cold / warm p95 |  40.86s / 14.59s | Full scorecard                                    |
+| 250k source files, repeated cold / warm p95 | 117.61s / 43.06s | Full scorecard                                    |
+| 500k npm dependencies, converging graph     |           62.33s | Complete shared graph                             |
+| 1M npm dependencies, wide graph             |          121.15s | Complete shared graph                             |
+| 1M source files, cold                       |          870.04s | Full scorecard; 100/100 planted findings          |
+| 2M files, bounded stress                    |          211.85s | 4,000 security samples; 40/40 planted findings    |
+| 5M files, bounded stress                    |          529.31s | 10,000 security samples; 100/100 planted findings |
+| 10M files, bounded stress                   |          792.57s | 20,000 security samples; 200/200 planted findings |
 
 Bounded stress uses sequential 100k-file shards, verifies every file's inventory and size, and reads and analyzes a deterministic 0.2% sample. At 10M files, peak process RSS was 662 MiB. Full scorecard, dependency graph and bounded stress timings measure different operations. See [benchmarks and raw measurements](docs/BENCHMARKS.md) for exact revisions, hardware and methodology.
 
