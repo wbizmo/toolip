@@ -29,7 +29,7 @@ Toolip is a local-first security scanner for source code, dependencies, secrets 
 
 ## Installation
 
-Install Toolip v3.2.1 with npm and a supported, patched Node.js 22 or 24 runtime.
+Install Toolip v3.2.1 with npm and Node.js 22.24.0+ or 24.24.0+.
 
 ```sh
 npm install -g toolip@3.2.1
@@ -110,7 +110,11 @@ jobs:
           fail-on: high
 ```
 
-Pin production workflows to reviewed immutable commit SHAs. See the [Action guide](docs/GITHUB-ACTION.md) for signed organization policies, advisory snapshots and SARIF uploads.
+For offline dependency checks, provision a verified advisory snapshot as described in the [CI guide](docs/CI-QUICKSTART.md). Pin production workflows to reviewed immutable commit SHAs. See the [Action guide](docs/GITHUB-ACTION.md) for signed organization policies, advisory snapshots and SARIF uploads.
+
+### GitHub App and editors
+
+Use the [GitHub App guide](docs/GITHUB-APP.md) for self-hosted review and commit checks, or connect Toolip to your editor through [VS Code](integrations/vscode/README.md), [JetBrains](integrations/jetbrains/README.md) and [MCP](docs/MCP.md).
 
 ## Supported ecosystems
 

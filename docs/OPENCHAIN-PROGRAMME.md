@@ -8,7 +8,7 @@ Reuse the [November 18 LaunchStack programme record](https://github.com/wbizmo/l
 
 ## Scope and version boundaries
 
-The shared programme covers Toolip and LaunchStack CLI only. Toolip's published stable npm v2.2.1 and associated supplied source, bundled assets and dependency graph are in scope. Older versions retain their documented best-effort support boundary; reassess any still-supported older releases explicitly. Maintenance commit 8cb819a6185619317ace3ac48296ec7c0a06a21b is an unpublished qualification candidate. v3.2.1 and its prospective npm, binary, Action, Homebrew, OCI, IDE and integration distributions require exact artifact-specific assessment before activation. No claim of certification for unreleased formats. LaunchStack source release and embedded template and separately published npm versions retain their own inventory and support decisions.
+The shared programme covers Toolip and LaunchStack CLI only. Toolip's v2.2.1 npm release and associated supplied source, bundled assets and dependency graph are in scope. Older versions retain their documented best-effort support boundary; reassess any still-supported older releases explicitly. Maintenance commit 8cb819a6185619317ace3ac48296ec7c0a06a21b is an unpublished qualification candidate. v3.2.1 and its prospective npm, binary, Action, Homebrew, OCI, IDE and integration distributions require exact artifact-specific assessment before activation. No claim of certification for unreleased formats. LaunchStack source release and embedded template and separately published npm versions retain their own inventory and support decisions.
 
 ## Operating policy
 

@@ -22,6 +22,6 @@ npm install -g toolip@3.2.1
 toolip self-test
 ```
 
-Use patched Node.js 22 or 24. [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [GitHub Action](docs/GITHUB-ACTION.md).
+Use Node.js 22.24.0+ or 24.24.0+. [Documentation](docs/README.md) · [Changelog](CHANGELOG.md) · [GitHub Action](docs/GITHUB-ACTION.md).
 
 Toolip v3.2.1 uses the PolyForm Noncommercial License 1.0.0. Commercial licensing is available; earlier MIT grants remain intact.

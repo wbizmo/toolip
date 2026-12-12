@@ -2,7 +2,7 @@
 
 ## npm
 
-Use a supported patched Node.js 22 or 24 release. See [runtime requirements](RUNTIME-AND-DEPENDENCY-SECURITY.md).
+Use Node.js 22.24.0+ or 24.24.0+. See [runtime requirements](RUNTIME-AND-DEPENDENCY-SECURITY.md).
 
 ```sh
 npm install -g toolip@3.2.1

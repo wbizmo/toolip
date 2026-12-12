@@ -4,17 +4,17 @@ The GitHub Action and protected external CI templates reuse the Toolip policy
 engine. No Toolip account or centrally supplied provider API key is required.
 Install the reviewed immutable revision or verified release artifact. Use the provider-specific templates as starting points.
 
-- GitHub: integrations/github/security.yml is a read-only starting recipe
+- GitHub: [security workflow](../integrations/github/security.yml) is a read-only starting recipe
   for a trusted workflow. Replace the Toolip SHA only with a reviewed immutable
   revision. Administrator-controlled protected workflow bootstrap is required
   before accepting untrusted PR source. This is not a replacement for Stage A.
-- GitLab: integrations/gitlab/security.yml separates native report ingestion
+- GitLab: [security workflow](../integrations/gitlab/security.yml) separates native report ingestion
   from the required blocking policy job. GitLab may ingest native findings
   only from a successful producing job. Require both jobs; never mark the
   policy gate optional. Native export omissions prevent successful ingestion.
-- Azure: integrations/azure-devops/security.yml uses a blocking Bash step and
+- Azure: [security workflow](../integrations/azure-devops/security.yml) uses a blocking Bash step and
   publishes scoped artifacts even when the check fails.
-- Bitbucket: integrations/bitbucket/bitbucket-pipelines.yml uses an isolated
+- Bitbucket: [security workflow](../integrations/bitbucket/bitbucket-pipelines.yml) uses an isolated
   operator-owned runner and captures only the declared artifact directory.
 
 External CI templates use an operator-controlled pipeline and a runner that

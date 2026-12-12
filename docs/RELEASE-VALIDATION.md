@@ -19,3 +19,7 @@ archives, 88 reviewed reasons, 69 reviewed binary files and zero security
 findings. Old protected Stage A withheld approval for the trust-root change;
 this was not a protected pass. Protected follow-up remains required. Raw
 benchmark evidence and residual scope are linked in [benchmarks](BENCHMARKS.md).
+
+## December 12, 2026 — Scale and release preparation
+
+The complete 500k and 1M npm dependency graph results and 1M-file cold repository scorecard are recorded in [benchmarks](BENCHMARKS.md). Separate cumulative 2M, 5M and 10M bounded stress tests verify exact sharded file inventory and deterministic 0.2% security samples. All planted AST findings were detected in their samples. The full 2M scorecard remains incomplete; the 24-hour soak is outstanding. The release branch updates the Node.js security floors to 22.24.0 and 24.24.0. Release artifacts, updated scanner trust and protected merge checks must be verified against the final revision before publication.

@@ -16,13 +16,13 @@ Before beginning:
 
 ## Supported runtime
 
-`package.json#engines.node` is authoritative. The unreleased v3.2.1 branch declares the range below (the published v2.2.1 declares `>=22 <25`):
+`package.json#engines.node` defines the supported runtime range for v3.2.1:
 
 ```text
-^22.23.4 || >=24.22.1 <25
+^22.24.0 || >=24.24.0 <25
 ```
 
-The floors are the Node.js releases that contain the October 2026 security fixes (22.23.4, 24.22.1; 24.22.2+ recommended) and are tracked in `security/runtime-floors.json`. `engines` alone does not block installs, so the CLI also refuses to run on unpatched runtimes (see `docs/RUNTIME-AND-DEPENDENCY-SECURITY.md`). CI executes the newest Node.js 22 and 24 releases (`check-latest`) on Ubuntu, macOS, and Windows and runs `scripts/verify-node.mjs` so an unsupported or unpatched runtime fails the job.
+The floors are the Node.js releases that contain the December 2026 security fixes (22.24.0 and 24.24.0) and are tracked in `security/runtime-floors.json`. `engines` alone does not block installs, so the CLI also refuses to run on unpatched runtimes (see `docs/RUNTIME-AND-DEPENDENCY-SECURITY.md`). CI executes the newest Node.js 22 and 24 releases (`check-latest`) on Ubuntu, macOS, and Windows and runs `scripts/verify-node.mjs` so an unsupported or unpatched runtime fails the job.
 
 ## Mandatory verification
 
@@ -73,7 +73,7 @@ The release guard verifies the exact npm tarball, including:
 
 The [Toolip v3.2.1 implementation schedule](docs/V3.2.1-IMPLEMENTATION.md) has 20 separately reviewed PR batches. A branch push or PR merge to `main` must **never** invoke npm publishing or GitHub release creation. Fully resolved GitHub issues close on merge, not when a PR is opened.
 
-Normal CI (`.github/workflows/ci.yml`, cross-platform build/test/coverage and packed-artifact verification) and the independent `pr-quality.yml` (typecheck, compiler-backed quality, Biome lint, Prettier formatting, workflow and lockfile policy, actionlint, build/tests/coverage, production and full dependency audit with registry signature verification, and Gitleaks) run without npm credentials. CodeQL runs from the single `codeql.yml` workflow on PRs, pushes to `main` and weekly, so PR alerts compare against main's baseline (a separate PR-only CodeQL job made GitHub report "1 configuration not found"). The combined development branch gates CI and PR-quality jobs on Stage A's immutable-object scan; all `npm ci` commands also use `--ignore-scripts`, which does not prevent later repository-controlled commands from running. Stage A remains incomplete pending artifact/provenance scanning and external branch-protection verification (see SECURITY.md). `audit.yml` re-runs the full dependency audit and signature verification on every push to `main` and weekly, because advisories appear against unchanged code. `scripts/verify-workflows.mjs` fails CI if any workflow other than the two manual release workflows can publish, tag or read release secrets, if any action is not pinned to a full commit SHA, or if write permissions are declared at workflow level. The package version and current-release docs remain truthful for v2.2.1 until final release preparation.
+Normal CI (`.github/workflows/ci.yml`, cross-platform build/test/coverage and packed-artifact verification) and the independent `pr-quality.yml` (typecheck, compiler-backed quality, Biome lint, Prettier formatting, workflow and lockfile policy, actionlint, build/tests/coverage, production and full dependency audit with registry signature verification, and Gitleaks) run without npm credentials. CodeQL runs from the single `codeql.yml` workflow on PRs, pushes to `main` and weekly, so PR alerts compare against main's baseline (a separate PR-only CodeQL job made GitHub report "1 configuration not found"). The combined development branch gates CI and PR-quality jobs on Stage A's immutable-object scan; all `npm ci` commands also use `--ignore-scripts`, which does not prevent later repository-controlled commands from running. Stage A remains incomplete pending artifact/provenance scanning and external branch-protection verification (see SECURITY.md). `audit.yml` re-runs the full dependency audit and signature verification on every push to `main` and weekly, because advisories appear against unchanged code. `scripts/verify-workflows.mjs` fails CI if any workflow other than the two manual release workflows can publish, tag or read release secrets, if any action is not pinned to a full commit SHA, or if write permissions are declared at workflow level. Publish the versioned documentation together with the matching approved release artifact.
 
 ## Manual GitHub release
 
