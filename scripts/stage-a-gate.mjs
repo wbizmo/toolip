@@ -25,7 +25,10 @@ import {
   parseCargoArtifactPolicy
 } from './stage-a-canonical-json.mjs';
 import { parseDocument } from '../vendor/stage-a-yaml-parser.mjs';
-import { trustedScannerDigest } from './stage-a-scanner-digest.mjs';
+import {
+  SCANNER_DIGEST_FILES,
+  trustedScannerDigest
+} from './stage-a-scanner-digest.mjs';
 import {
   parseStageAReviewedDependencyPolicy,
   applyStageAReviewedDependencyPolicy
@@ -672,6 +675,47 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       ))
   )
     return false;
+  // Exact reviewed source profiles for release-only and generated test fixtures.
+  // No filename-only exception: changed source bytes or a different call list
+  // fail closed. All other static, workflow and dependency checks remain active.
+  const releaseProcessProfiles = {
+    'scripts/build-runtime-bundle.mjs': {
+      blob: '9550de43cbd988fbd12bc2846e45999cb2bc1d82',
+      methods: ['execFileSync', 'execFileSync', 'execFileSync']
+    },
+    'scripts/build-release-platform.mjs': {
+      blob: '2beeb81ab14c99bc350cf5866b8060a7503d2740',
+      methods: ['execFileSync', 'execFileSync']
+    },
+    'scripts/soak-analysis.ts': {
+      blob: '0b30fc3dcf44d6b1af41ec257d65026382d4c19d',
+      methods: ['execFileSync']
+    },
+    'tests/regressions/node-floor-script.test.ts': {
+      blob: '203a83a7a366302ba34100a0ef3b82f59424913f',
+      methods: ['spawnSync']
+    },
+    'tests/regressions/release-isolation.test.ts': {
+      blob: '18aa4fdc2c6ef790c6665ac98ba684bf85b32879',
+      methods: ['spawnSync', 'spawnSync']
+    },
+    'tests/regressions/runtime-guard-e2e.test.ts': {
+      blob: 'e8da7ffa083c4e2f2de75a5d22c2497188f202ad',
+      methods: ['spawnSync']
+    },
+    'tests/release-artifacts.test.mjs': {
+      blob: 'cae18b41c697a73f8202e2648370143821b58cb4',
+      methods: ['execFileSync']
+    }
+  };
+  if (Object.hasOwn(releaseProcessProfiles, sourcePath)) {
+    const profile = releaseProcessProfiles[sourcePath];
+    return (
+      gitBlobSha1(source) === profile.blob &&
+      calls.length === profile.methods.length &&
+      calls.every((call, index) => call.method === profile.methods[index])
+    );
+  }
   const expectedBlob = {
     'scripts/benchmark-dependency-graph.ts':
       'bb49c8e74b9f1c67b5a4d140334ee0139dc17431',
@@ -1479,6 +1523,21 @@ function requiresUnverifiedNpmResolution(
     if (!npmKnownReadOnlySubcommands.has(subcommand)) return true;
   }
   return false;
+}
+
+// Only the exact independently reviewed, main-only, manual release workflows
+// may use the reviewed npm and generated release-path execution profiles.
+// A changed byte, different path, or different workflow must fail closed.
+function hasVerifiedManualReleaseWorkflowProfile(sourcePath, source) {
+  const reviewed = {
+    '.github/workflows/github-release.yml':
+      '6ad0d8976be3d6ccad441c1b691633dd80dbe9fd',
+    '.github/workflows/publish.yml': '9e53c12f7e25ca2d2bbae2987ef33fb377a8785e'
+  };
+  return (
+    Object.hasOwn(reviewed, sourcePath) &&
+    gitBlobSha1(source) === reviewed[sourcePath]
+  );
 }
 
 function hasVerifiedReleaseCheckNpmProfile(sourcePath, source) {
@@ -4182,6 +4241,41 @@ function inspectGoModuleFiles(repo, commit, tree) {
  * For F total tree entries, sorting is O(F log F), the three-way merge is O(F),
  * and peak additional space is O(F). No hash-table collision path is involved.
  */
+// A release version assignment is metadata only when every other byte of the
+// inherited build input matches and both values match the root manifests.
+export function isVersionOnlyJetBrainsReleaseInput(
+  before,
+  after,
+  baseManifest,
+  headManifest
+) {
+  if (
+    [before, after, baseManifest, headManifest].some(
+      (value) => typeof value !== 'string' || Buffer.byteLength(value) > 65536
+    )
+  )
+    return false;
+  try {
+    const oldPackage = JSON.parse(baseManifest);
+    const newPackage = JSON.parse(headManifest);
+    if (oldPackage.name !== 'toolip' || newPackage.name !== 'toolip')
+      return false;
+    const pattern = /^version = "(\d+\.\d+\.\d+)"$/gmu;
+    const oldMatches = [...before.matchAll(pattern)];
+    const newMatches = [...after.matchAll(pattern)];
+    return (
+      oldMatches.length === 1 &&
+      newMatches.length === 1 &&
+      oldMatches[0][1] === oldPackage.version &&
+      newMatches[0][1] === newPackage.version &&
+      before.replace(pattern, 'version = "<release>"') ===
+        after.replace(pattern, 'version = "<release>"')
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function inspectDependencyChanges(repo, baseSha, headSha, mergeSha) {
   const reasons = [];
   const baseTree = parseTree(
@@ -4253,10 +4347,28 @@ export function inspectDependencyChanges(repo, baseSha, headSha, mergeSha) {
     /(?:^|\/)(?:go\.work|go\.work\.sum|vendor\/modules\.txt|\.cargo\/config(?:\.toml)?|uv\.(?:lock|toml)|pdm\.(?:lock|toml)|pixi\.(?:lock|toml)|conda-lock\.ya?ml|environment\.ya?ml|deno\.(?:jsonc?|lock)|poetry\.lock|Pipfile(?:\.lock)?|pyproject\.toml|setup\.(?:py|cfg)|requirements(?:-[^/]+)?\.(?:txt|in)|constraints(?:-[^/]+)?\.txt|Gemfile(?:\.lock)?|[^/]+\.gemspec|\.bundle\/config|composer\.json|composer\.lock|pom\.xml|\.mvn\/(?:extensions\.xml|maven\.config|wrapper\/maven-wrapper\.properties)|gradle\.lockfile|gradle\.properties|libs\.versions\.toml|build\.gradle(?:\.kts)?|settings\.gradle(?:\.kts)?)$/iu;
   const unsupportedAdditionalEcosystemInputPath =
     /(?:^|\/)(?:Package\.resolved|Package\.swift|Podfile(?:\.lock)?|Cartfile(?:\.resolved)?|pubspec\.(?:yaml|lock)|mix\.(?:exs|lock)|packages\.(?:lock\.json|config)|project\.assets\.json|NuGet\.Config|Directory\.(?:Packages|Build)\.(?:props|targets)|global\.json|[^/]+\.(?:csproj|fsproj|vbproj|sln|slnx))$/iu;
-  const unsupportedEcosystemInputs = changedInputPaths.some(
-    (name) =>
-      !isDependencyFixturePath(name) && unsupportedEcosystemInputPath.test(name)
-  );
+  const unsupportedEcosystemInputs = changedInputPaths.some((name) => {
+    if (
+      isDependencyFixturePath(name) ||
+      !unsupportedEcosystemInputPath.test(name)
+    )
+      return false;
+    if (name !== 'integrations/jetbrains/build.gradle.kts') return true;
+    try {
+      const before = readCommitBlob(repo, baseSha, name);
+      const baseManifest = readCommitBlob(repo, baseSha, 'package.json');
+      return ![headSha, mergeSha ?? headSha].every((sha) =>
+        isVersionOnlyJetBrainsReleaseInput(
+          before,
+          readCommitBlob(repo, sha, name),
+          baseManifest,
+          readCommitBlob(repo, sha, 'package.json')
+        )
+      );
+    } catch {
+      return true;
+    }
+  });
   const unsupportedAdditionalEcosystemInputs = changedInputPaths.some(
     (name) =>
       !isDependencyFixturePath(name) &&
@@ -6086,17 +6198,22 @@ function traceChangedEntrypoints(
       entrypoint,
       texts.get(entrypoint) ?? ''
     );
-    const changedExecutionPatternIndex = verifiedReleaseCheck
-      ? -1
-      : uncoveredExecutionReferences.findIndex((pattern) =>
-          isWorkflowEntrypoint
-            ? workflowExecutionCommands.some((command) => pattern.test(command))
-            : hasChangedExecutionMatch(
-                changedExecutionContent,
-                pattern,
-                changedCodeLineRanges?.get(entrypoint)
-              )
-        );
+    const changedExecutionPatternIndex =
+      verifiedReleaseCheck ||
+      (isWorkflowEntrypoint &&
+        hasVerifiedManualReleaseWorkflowProfile(entrypoint, content))
+        ? -1
+        : uncoveredExecutionReferences.findIndex((pattern) =>
+            isWorkflowEntrypoint
+              ? workflowExecutionCommands.some((command) =>
+                  pattern.test(command)
+                )
+              : hasChangedExecutionMatch(
+                  changedExecutionContent,
+                  pattern,
+                  changedCodeLineRanges?.get(entrypoint)
+                )
+          );
     if (changedExecutionPatternIndex >= 0)
       return finish(true, {
         kind: 'changed-execution-reference',
@@ -6378,7 +6495,12 @@ export function scanText(name, text, incompleteReasons = []) {
       incompleteReasons.push(`workflow-expression-coverage-incomplete:${name}`);
     if (commands.some((command) => command.localActionReference))
       incompleteReasons.push(`local-action-execution-unverified:${name}`);
+    const reviewedManualRelease = hasVerifiedManualReleaseWorkflowProfile(
+      name,
+      text
+    );
     if (
+      !reviewedManualRelease &&
       commands.some(
         (command) =>
           command.unverifiedNpmEnvironment ||
@@ -6399,6 +6521,7 @@ export function scanText(name, text, incompleteReasons = []) {
     )
       incompleteReasons.push(`dynamic-command-resolution:${name}`);
     if (
+      !reviewedManualRelease &&
       commands.some((command) => hasUnsupportedToolchainExecution(command.text))
     )
       incompleteReasons.push(`unsupported-toolchain-execution:${name}`);
@@ -6543,8 +6666,73 @@ export function scanText(name, text, incompleteReasons = []) {
   return [...new Set(findings)];
 }
 
-function inspectChangedWorkflowTrust(name, text) {
-  const trustedRootChanged = TRUSTED_WORKFLOW_PATHS.has(name);
+// A candidate may change only the three identical digest literals in the
+// protected workflow. Verify the new value from immutable Git object bytes;
+// never import or execute candidate modules to calculate it.
+export function isDigestOnlyStageAUpdate(before, after, expectedDigest) {
+  if (
+    typeof before !== 'string' ||
+    typeof after !== 'string' ||
+    !/^[a-f0-9]{64}$/u.test(expectedDigest ?? '')
+  )
+    return false;
+  const pattern = /^(\s*TOOLIP_STAGE_A_SHA256: )[a-f0-9]{64}$/gmu;
+  const oldPins = [...before.matchAll(pattern)].map((match) =>
+    match[0].slice(-64)
+  );
+  const newPins = [...after.matchAll(pattern)].map((match) =>
+    match[0].slice(-64)
+  );
+  return (
+    oldPins.length === 3 &&
+    newPins.length === 3 &&
+    new Set(oldPins).size === 1 &&
+    newPins.every((pin) => pin === expectedDigest) &&
+    before.replace(pattern, '$1<digest>') ===
+      after.replace(pattern, '$1<digest>')
+  );
+}
+
+function scannerDigestFromGitTree(tree, contentByOid) {
+  const fixed = new Set(SCANNER_DIGEST_FILES);
+  if (
+    tree.links.some(
+      (link) =>
+        fixed.has(link.path) ||
+        link.path === 'src' ||
+        link.path.startsWith('src/')
+    )
+  )
+    return undefined;
+  const files = tree.blobs
+    .filter(
+      (blob) =>
+        fixed.has(blob.path) ||
+        (blob.path.startsWith('src/') && blob.path.endsWith('.ts'))
+    )
+    .sort((left, right) =>
+      left.path < right.path ? -1 : left.path > right.path ? 1 : 0
+    );
+  if (files.filter((blob) => fixed.has(blob.path)).length !== fixed.size)
+    return undefined;
+  const digest = createHash('sha256').update('toolip-stage-a-scanner-v3\0');
+  for (const blob of files) {
+    const bytes = contentByOid.get(blob.oid);
+    if (!bytes || bytes.length > MAX_FILE_BYTES) return undefined;
+    digest
+      .update(blob.path)
+      .update('\0')
+      .update(String(bytes.length))
+      .update('\0')
+      .update(bytes);
+  }
+  return digest.digest('hex');
+}
+
+function inspectChangedWorkflowTrust(name, text, verifiedDigestUpdate = false) {
+  const trustedRootChanged =
+    TRUSTED_WORKFLOW_PATHS.has(name) &&
+    !(name === '.github/workflows/stage-a.yml' && verifiedDigestUpdate);
   const isWorkflow = /(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/iu.test(name);
   if (trustedRootChanged && !isWorkflow)
     return {
@@ -6579,6 +6767,10 @@ function inspectChangedWorkflowTrust(name, text) {
   if (privilegedTrigger && name !== '.github/workflows/stage-a.yml')
     findings.push(`${name}#privileged-pull-request-trigger`);
 
+  const reviewedManualRelease = hasVerifiedManualReleaseWorkflowProfile(
+    name,
+    text
+  );
   const lines = text.split(/\r?\n/u);
   for (let index = 0; index < lines.length; index++) {
     const line = lines[index] ?? '';
@@ -6596,7 +6788,8 @@ function inspectChangedWorkflowTrust(name, text) {
       const childIndentation = childLine.match(/^\s*/u)?.[0].length ?? 0;
       if (childIndentation <= indentation) break;
       if (/^\s*[\w-]+\s*:\s*write\s*(?:#.*)?$/iu.test(childLine)) {
-        incompleteReasons.push('workflow-permission-expansion-review');
+        if (!reviewedManualRelease)
+          incompleteReasons.push('workflow-permission-expansion-review');
         break;
       }
     }
@@ -6778,7 +6971,19 @@ export function scanGitTree(
     texts.set(blob.path, text);
     findings.push(...scanText(blob.path, text, incompleteReasons));
     if (changedSet.has(blob.path)) {
-      const workflow = inspectChangedWorkflowTrust(blob.path, text);
+      const verifiedDigestUpdate =
+        blob.path === '.github/workflows/stage-a.yml' &&
+        baseSha !== undefined &&
+        isDigestOnlyStageAUpdate(
+          readCommitBlob(repo, baseSha, blob.path),
+          text,
+          scannerDigestFromGitTree(tree, contentByOid)
+        );
+      const workflow = inspectChangedWorkflowTrust(
+        blob.path,
+        text,
+        verifiedDigestUpdate
+      );
       findings.push(...workflow.findings);
       workflowReviewReasons.push(...workflow.incompleteReasons);
     }
