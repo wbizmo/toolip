@@ -64,4 +64,4 @@ Run `toolip --help` to list commands, or `toolip <command> --help` for options. 
 | `toolip self-test`                                                     | Verify the installation and runtime       |
 | `toolip privacy explain`                                               | Inspect data egress boundaries            |
 
-See [analysis status](ANALYSIS-STATUS.md) for exit codes, [offline advisory snapshots](ADVISORY-SNAPSHOTS.md) for provider coverage, and the [documentation index](README.md) for detailed guides.
+See [analysis status](ANALYSIS-STATUS.md) for exit codes, [offline advisory snapshots](ADVISORY-SNAPSHOTS.md) for provider coverage, and the [documentation index](INDEX.md) for detailed guides.

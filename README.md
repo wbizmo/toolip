@@ -14,7 +14,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue" alt="PolyForm Noncommercial"></a>
 </p>
 
-<p align="center"><a href="https://www.zivoralabs.xyz/open-source/toolip/">Website</a> · <a href="docs/README.md">Documentation</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/wbizmo/toolip/issues">Issues</a></p>
+<p align="center"><a href="https://www.zivoralabs.xyz/open-source/toolip/">Website</a> · <a href="docs/INDEX.md">Documentation</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/wbizmo/toolip/issues">Issues</a></p>
 
 Toolip is a local-first security scanner for source code, dependencies, secrets and software supply chains. Find security issues from your terminal, prevent risky commits, and enforce policy in CI without executing the code you scan.
 
