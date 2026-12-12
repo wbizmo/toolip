@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { mkdtemp, writeFile, rm, symlink, readFile, access } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -92,8 +93,14 @@ test('rejects a FIFO asset without waiting for a writer', { skip: process.platfo
     const digest = await writeManifest();
     const file = path.join(dir, manifest.assets[0].name);
     await rm(file);
-    execFileSync('mkfifo', [file]);
-    await assert.rejects(verifyReleaseArtifacts(dir, identity, digest), /Unsafe/);
+    execFileSync('mkfifo', [file], { shell: false, timeout: 1000 });
+    // A separate process is forcibly bounded even if a blocking open regresses.
+    const runner = fileURLToPath(new URL('./fixtures/release-artifact-fifo.mjs', import.meta.url));
+    execFileSync(process.execPath, [runner, dir, digest], {
+      shell: false,
+      timeout: 3000,
+      killSignal: 'SIGKILL'
+    });
   });
 });
 

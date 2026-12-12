@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdir, mkdtemp, copyFile, rm, readFile, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, copyFile, rm, readFile, stat, realpath } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import os from 'node:os';
@@ -24,16 +24,43 @@ if (!/^\d+\.\d+\.\d+$/u.test(pkg.version)) throw new Error('Invalid version');
 const out = path.resolve('release-assets');
 await mkdir(out, { recursive: true });
 const work = await mkdtemp(path.join(os.tmpdir(), 'toolip-release-runtime-'));
-const command = (file, args) => {
+const command = (file, args, gpgPath = 'gpg') => {
   if (!['git', 'curl', 'gpg', 'tar'].includes(file))
     throw new Error('Unexpected release builder executable');
-  execFileSync(file, args, {
+  execFileSync(file === 'gpg' ? gpgPath : file, args, {
     stdio: 'inherit',
     timeout: 300000,
     shell: false,
     windowsHide: true
   });
 };
+async function resolveGpg(win) {
+  if (!win) return { executable: 'gpg', argumentPath: (file) => file };
+  const programFiles = process.env.ProgramFiles ?? 'C:\\Program Files';
+  const programFilesX86 = process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)';
+  const candidates = [
+    { executable: path.join(programFilesX86, 'GnuPG', 'bin', 'gpg.exe'), msys: false },
+    { executable: path.join(programFiles, 'GnuPG', 'bin', 'gpg.exe'), msys: false },
+    { executable: path.join(programFiles, 'Git', 'usr', 'bin', 'gpg.exe'), msys: true }
+  ];
+  for (const candidate of candidates) {
+    const executable = await realpath(candidate.executable).catch(() => undefined);
+    if (!executable || path.win32.normalize(executable).toLowerCase() !== path.win32.normalize(candidate.executable).toLowerCase())
+      continue;
+    if (!(await stat(executable)).isFile()) continue;
+    return {
+      executable,
+      argumentPath: (file) => {
+        if (!candidate.msys) return file;
+        const match = /^([a-z]):[\\\\/](.*)$/iu.exec(file);
+        if (!match) throw new Error('Expected absolute Windows drive path for GnuPG');
+        return '/' + match[1].toLowerCase() + '/' + match[2].replaceAll('\\\\', '/');
+      }
+    };
+  }
+  throw new Error('GnuPG not found in trusted Windows installation directories');
+}
+
 async function hash(file) {
   const h = createHash('sha256');
   for await (const chunk of createReadStream(file)) h.update(chunk);
@@ -74,15 +101,21 @@ try {
       base + name
     ]);
   }
+  const gpg = await resolveGpg(win);
+  const gpgHome = path.join(work, 'gnupg');
+  await mkdir(gpgHome, { mode: 0o700 });
+  command('gpg', ['--version'], gpg.executable);
   command('gpg', [
     '--batch',
+    '--homedir',
+    gpg.argumentPath(gpgHome),
     '--no-default-keyring',
     '--keyring',
-    path.join(keys, 'gpg-only-active-keys', 'pubring.kbx'),
+    gpg.argumentPath(path.join(keys, 'gpg-only-active-keys', 'pubring.kbx')),
     '--verify',
-    path.join(work, 'SHASUMS256.txt.sig'),
-    path.join(work, 'SHASUMS256.txt')
-  ]);
+    gpg.argumentPath(path.join(work, 'SHASUMS256.txt.sig')),
+    gpg.argumentPath(path.join(work, 'SHASUMS256.txt'))
+  ], gpg.executable);
   const matches = (await readFile(path.join(work, 'SHASUMS256.txt'), 'utf8'))
     .split(/\r?\n/u)
     .map((line) => /^([a-f0-9]{64}) {2}([^ ]+)$/u.exec(line))
