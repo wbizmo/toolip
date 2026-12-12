@@ -595,7 +595,7 @@ describe('bounded final component ordering', () => {
       'src/' + String((index * 137) % 5000).padStart(5, '0') + '.ts'
     ]);
     const expected = [...components].sort((left, right) =>
-      left[0]!.localeCompare(right[0]!)
+      (left[0] ?? '').localeCompare(right[0] ?? '')
     );
     expect(
       await orderAstComponentsWithinBudget(components, () => 1000)

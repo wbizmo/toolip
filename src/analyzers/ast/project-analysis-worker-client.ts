@@ -235,8 +235,8 @@ export async function orderAstComponentsWithinBudget(
     await checkpoint();
     const end = Math.min(start + chunkSize, components.length);
     const run = components.slice(start, end).sort(compare);
-    for (let index = 0; index < run.length; index++)
-      components[start + index] = run[index]!;
+    for (const [index, component] of run.entries())
+      components[start + index] = component;
   }
   let source = components;
   let target = new Array<string[]>(components.length);
@@ -248,12 +248,20 @@ export async function orderAstComponentsWithinBudget(
       const end = Math.min(start + 2 * width, source.length);
       for (let out = start; out < end; out++) {
         if (out % chunkSize === 0) await checkpoint();
+        const leftComponent = left < middle ? source[left] : undefined;
+        const rightComponent = right < end ? source[right] : undefined;
         if (
-          left < middle &&
-          (right >= end || compare(source[left]!, source[right]!) <= 0)
-        )
-          target[out] = source[left++]!;
-        else target[out] = source[right++]!;
+          leftComponent &&
+          (!rightComponent || compare(leftComponent, rightComponent) <= 0)
+        ) {
+          target[out] = leftComponent;
+          left++;
+        } else if (rightComponent) {
+          target[out] = rightComponent;
+          right++;
+        } else {
+          throw new Error('Missing AST component during final ordering.');
+        }
       }
     }
     [source, target] = [target, source];
