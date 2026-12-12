@@ -6,12 +6,10 @@ import type {
   UnresolvedDependencyEdge
 } from './inventory.js';
 
-// The post-merge qualification ceiling contains up to 250k exact package
-// instances and a bounded fan-out graph. Canonical strings are still capped
-// independently from the three-million-item limit before hashing.
-const maximumGraphDigestBytes = 256 * 1024 * 1024;
-// Supports the 250k-package qualification fixture at fan-out eight, plus
-// package and edge identities, while remaining a fixed hard ceiling.
+// Allow the million-instance npm graph while preserving fixed byte and item
+// ceilings. Encode, sort and hash one section at a time instead of retaining
+// canonical strings for every section concurrently. The v1 digest is unchanged.
+const maximumGraphDigestBytes = 768 * 1024 * 1024;
 const maximumGraphDigestItems = 3_000_000;
 type DigestBudget = { bytes: number; items: number };
 
@@ -24,10 +22,14 @@ export type DependencyGraphDigestInput = Readonly<{
   warnings: readonly string[];
 }>;
 
-function reserve(budget: DigestBudget, text: string): void {
-  budget.bytes += Buffer.byteLength(text, 'utf8');
+function reserveBytes(budget: DigestBudget, bytes: number): void {
+  budget.bytes += bytes;
   if (budget.bytes > maximumGraphDigestBytes)
     throw new RangeError('Dependency graph digest exceeds its byte limit.');
+}
+
+function reserve(budget: DigestBudget, text: string): void {
+  reserveBytes(budget, Buffer.byteLength(text, 'utf8'));
 }
 
 function canonicalItems<T>(
@@ -45,7 +47,7 @@ function canonicalItems<T>(
     reserve(budget, encoded);
     result.push(encoded);
   }
-  if (result.length > 1) reserve(budget, ','.repeat(result.length - 1));
+  reserveBytes(budget, Math.max(0, result.length - 1));
   result.sort();
   return result;
 }
@@ -67,71 +69,72 @@ export function digestDependencyGraph(
   graph: DependencyGraphDigestInput
 ): string {
   const budget: DigestBudget = { bytes: 0, items: 0 };
-  const packages = canonicalItems(
-    graph.packages,
-    (pkg) => ({
-      ...pkg,
-      ...(pkg.os ? { os: [...pkg.os].sort() } : {}),
-      ...(pkg.cpu ? { cpu: [...pkg.cpu].sort() } : {}),
-      ...(pkg.libc ? { libc: [...pkg.libc].sort() } : {}),
-      ...(pkg.declaredFeatures
-        ? { declaredFeatures: [...pkg.declaredFeatures].sort() }
-        : {}),
-      ...(pkg.activeFeatures
-        ? { activeFeatures: [...pkg.activeFeatures].sort() }
-        : {})
-    }),
-    budget
-  );
-  const edges = canonicalItems(
-    graph.edges,
-    (edge) => ({
-      ...edge,
-      ...(edge.extras ? { extras: [...edge.extras].sort() } : {}),
-      ...(edge.requestedFeatures
-        ? { requestedFeatures: [...edge.requestedFeatures].sort() }
-        : {})
-    }),
-    budget
-  );
-  const unresolvedDependencies = canonicalItems(
-    graph.unresolvedDependencies ?? [],
-    (value) => value,
-    budget
-  );
-  const warnings = [...graph.warnings].sort().map((warning) => {
-    const encoded = canonicalJson(warning);
-    reserve(budget, encoded);
-    return encoded;
-  });
-  budget.items += warnings.length;
-  if (budget.items > maximumGraphDigestItems)
+  const unresolved = graph.unresolvedDependencies ?? [];
+  const itemCount =
+    graph.packages.length +
+    graph.edges.length +
+    unresolved.length +
+    graph.warnings.length;
+  if (itemCount > maximumGraphDigestItems)
     throw new RangeError('Dependency graph digest exceeds its item limit.');
-  reserve(budget, '[]');
-  if (warnings.length > 1) reserve(budget, ','.repeat(warnings.length - 1));
 
   const manager = canonicalJson(graph.manager ?? null);
   const complete = canonicalJson(graph.complete);
   const schema = canonicalJson('toolip.dependency-graph/v1');
-  reserve(budget, `{"complete":${complete},"edges":`);
-  reserve(budget, `,"manager":${manager},"packages":`);
-  reserve(budget, `,"schema":${schema},"unresolvedDependencies":`);
-  reserve(budget, ',"warnings":}');
   const hash = createHash('sha256').update('toolip-dependency-graph-v1\0');
-  hash.update('{"complete":');
-  hash.update(complete);
-  hash.update(',"edges":');
-  writeCanonicalArray(hash, edges);
-  hash.update(',"manager":');
-  hash.update(manager);
-  hash.update(',"packages":');
-  writeCanonicalArray(hash, packages);
-  hash.update(',"schema":');
-  hash.update(schema);
-  hash.update(',"unresolvedDependencies":');
-  writeCanonicalArray(hash, unresolvedDependencies);
-  hash.update(',"warnings":');
-  writeCanonicalArray(hash, warnings);
-  hash.update('}');
+  const write = (text: string): void => {
+    reserve(budget, text);
+    hash.update(text);
+  };
+
+  write(`{"complete":${complete},"edges":`);
+  writeCanonicalArray(
+    hash,
+    canonicalItems(
+      graph.edges,
+      (edge) => ({
+        ...edge,
+        ...(edge.extras ? { extras: [...edge.extras].sort() } : {}),
+        ...(edge.requestedFeatures
+          ? { requestedFeatures: [...edge.requestedFeatures].sort() }
+          : {})
+      }),
+      budget
+    )
+  );
+  write(`,"manager":${manager},"packages":`);
+  writeCanonicalArray(
+    hash,
+    canonicalItems(
+      graph.packages,
+      (pkg) => ({
+        ...pkg,
+        ...(pkg.os ? { os: [...pkg.os].sort() } : {}),
+        ...(pkg.cpu ? { cpu: [...pkg.cpu].sort() } : {}),
+        ...(pkg.libc ? { libc: [...pkg.libc].sort() } : {}),
+        ...(pkg.declaredFeatures
+          ? { declaredFeatures: [...pkg.declaredFeatures].sort() }
+          : {}),
+        ...(pkg.activeFeatures
+          ? { activeFeatures: [...pkg.activeFeatures].sort() }
+          : {})
+      }),
+      budget
+    )
+  );
+  write(`,"schema":${schema},"unresolvedDependencies":`);
+  writeCanonicalArray(
+    hash,
+    canonicalItems(unresolved, (value) => value, budget)
+  );
+  write(',"warnings":');
+  budget.items += graph.warnings.length;
+  write('[');
+  const warnings = [...graph.warnings].sort();
+  for (let index = 0; index < warnings.length; index += 1) {
+    if (index > 0) write(',');
+    write(canonicalJson(warnings[index]));
+  }
+  write(']}');
   return hash.digest('hex');
 }
