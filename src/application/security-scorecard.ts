@@ -6,6 +6,7 @@ import {
 } from '../contracts/analysis.js';
 import type { Analyzer, AnalyzerCache } from '../contracts/analyzer.js';
 import type { Finding } from '../contracts/finding.js';
+import type { AdvisoryEvidenceBundle } from '../providers/intelligence/advisory-enrichment.js';
 import { OsvVulnerabilityAnalyzer } from '../analyzers/vulnerability/osv-analyzer.js';
 import {
   analyzePackageHealth,
@@ -74,6 +75,7 @@ export type SecurityScorecardOptions = {
   cache?: AnalyzerCache;
   /** Prohibit all registry/advisory network requests. */
   offline?: boolean;
+  advisoryEnrichment?: boolean;
   /** Explicitly run the Go tool on captured metadata to resolve MVS. */
   allowGoToolExecution?: boolean;
   /** Resolve Python markers/extras for exactly one declared target profile. */
@@ -119,6 +121,7 @@ export type SecurityScorecardResult = {
   packageHealth?: PackageHealthAnalysis;
   licenseAnalysis?: LicenseAnalysisResult;
   findings: Finding[];
+  advisoryEnrichment?: AdvisoryEvidenceBundle;
   warnings: string[];
   snapshotId: string;
   evidenceSubject: ReportEvidenceSubject;
@@ -285,6 +288,11 @@ export async function buildSecurityScorecard(
             cache: options.cache,
             options: {
               offline: options.offline ?? false,
+              advisoryEnrichment: options.advisoryEnrichment === true,
+              analysisDeadlineAt: Math.min(
+                Date.now() + analysisTimeoutMs,
+                budget.deadlineAt
+              ),
               allowGoToolExecution: options.allowGoToolExecution === true,
               pythonTarget: options.pythonTarget,
               goTarget: options.goTarget,
@@ -737,6 +745,13 @@ export async function buildSecurityScorecard(
       ? { licenseAnalysis: licenseAnalysisResult }
       : {}),
     findings,
+    ...(vulnerabilityExecution?.status === 'ok' &&
+    vulnerabilityExecution.metadata?.advisoryEnrichment
+      ? {
+          advisoryEnrichment: vulnerabilityExecution.metadata
+            .advisoryEnrichment as AdvisoryEvidenceBundle
+        }
+      : {}),
     warnings,
     snapshotId: capturedSnapshot.id,
     analyzerPlugins:

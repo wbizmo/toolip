@@ -11,7 +11,7 @@ import {
 import { readBoundedRegularFile } from '../core/bounded-file.js';
 import { serializeJsonOutputBounded } from '../core/report-writer.js';
 
-const maxReportBytes = 8 * 1024 * 1024;
+const maxReportBytes = 64 * 1024 * 1024;
 
 async function readReport(filePath: string): Promise<ToolipReport> {
   try {

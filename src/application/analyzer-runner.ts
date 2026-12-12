@@ -155,6 +155,7 @@ export class AnalyzerRunner {
     let timeout: NodeJS.Timeout | undefined;
     let cancel: (() => void) | undefined;
 
+    const deadlineAt = Date.now() + this.timeoutMs;
     // Deadline and cancellation are installed before analysis starts.
     const deadline = new Promise<Outcome>((resolve) => {
       timeout = setTimeout(() => {
@@ -174,7 +175,9 @@ export class AnalyzerRunner {
 
     let settled = false;
     const analysis: Promise<Outcome> = Promise.resolve()
-      .then(() => analyzer.analyze({ ...context, signal: controller.signal }))
+      .then(() =>
+        analyzer.analyze({ ...context, signal: controller.signal, deadlineAt })
+      )
       .then(
         (result): Outcome => ({ kind: 'ok', result }),
         (error): Outcome => ({ kind: 'failed', error })

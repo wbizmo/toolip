@@ -1495,6 +1495,67 @@ describe('OsvVulnerabilityAnalyzer', () => {
     }
   });
 
+  it.each([false, true])(
+    'rejects unsigned scoped cache without leaking names (offline=%s)',
+    async (offline) => {
+      const root = await mkdtemp(
+        path.join(os.tmpdir(), 'toolip-private-cache-')
+      );
+      try {
+        const name = '@private/library';
+        const version = '1.0.0';
+        await writeFile(
+          path.join(root, 'package-lock.json'),
+          JSON.stringify({
+            lockfileVersion: 3,
+            packages: {
+              '': {
+                name: 'fixture',
+                version: '1.0.0',
+                dependencies: { [name]: version }
+              },
+              ['node_modules/' + name]: {
+                version,
+                ...publicNpmSource(name, version)
+              }
+            }
+          })
+        );
+        const snapshotPath = path.join(root, 'advisories.json');
+        const writer = await AdvisorySnapshotCache.open(snapshotPath);
+        await writer.set('osv:v1:npm:' + name + '@' + version, {
+          query: { package: { ecosystem: 'npm', name }, version },
+          vulnerabilities: []
+        });
+        await writer.flush();
+        const cache = await AdvisorySnapshotCache.open(snapshotPath);
+        let requests = 0;
+        const client = new OsvClient({
+          fetchImplementation: async () => {
+            requests++;
+            throw Error('unexpected network request');
+          }
+        });
+        const result = await new OsvVulnerabilityAnalyzer(client).analyze({
+          root,
+          cache,
+          options: { offline }
+        });
+        expect(requests).toBe(0);
+        expect(result.metadata?.dependenciesChecked).toBe(0);
+        expect(result.coverage?.state).not.toBe('complete');
+        expect(result.warnings).toContain(
+          'advisory-snapshot-signature-unverified:1'
+        );
+        expect(result.metadata?.advisoryData).toMatchObject({
+          privacyRestrictedRecords: 1
+        });
+      } finally {
+        await rm(root, { recursive: true, force: true });
+      }
+    }
+  );
+
   it('queries a public scoped package only after explicit consent', async () => {
     const root = await mkdtemp(
       path.join(os.tmpdir(), 'toolip-osv-public-scope-')

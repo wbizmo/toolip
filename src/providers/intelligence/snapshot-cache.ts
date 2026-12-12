@@ -505,6 +505,12 @@ export class AdvisorySnapshotCache implements AnalyzerCache {
             .toString()
         : undefined);
     this.trustedKeyId = options.trustedKeyId ?? options.signingKeyId;
+    if (
+      options.signingPrivateKeyPem &&
+      options.trustedKeyId &&
+      options.signingKeyId !== options.trustedKeyId
+    )
+      throw new Error('Advisory signing and trusted key IDs must match.');
     if (options.signingPrivateKeyPem) {
       try {
         this.signingKey = createPrivateKey(options.signingPrivateKeyPem);
@@ -616,6 +622,28 @@ export class AdvisorySnapshotCache implements AnalyzerCache {
     const value = this.pending.get(key) ?? this.base.get(key);
     if (!value) return undefined;
     return JSON.parse(canonicalJson(value.value, maxPendingValueBytes)) as T;
+  }
+
+  /** Only bytes from the last verified persisted snapshot. Pending writes are
+   * deliberately excluded until signed and atomically committed. */
+  async getVerified<T>(
+    key: string,
+    maximumAgeMs: number
+  ): Promise<T | undefined> {
+    if (
+      this._signatureStatus !== 'verified' ||
+      !Number.isSafeInteger(maximumAgeMs) ||
+      maximumAgeMs < 0
+    )
+      return undefined;
+    const record = this.base.get(key);
+    if (
+      !record ||
+      Math.max(0, this.now().getTime() - Date.parse(record.storedAt)) >
+        maximumAgeMs
+    )
+      return undefined;
+    return JSON.parse(canonicalJson(record.value, maxPendingValueBytes)) as T;
   }
 
   async set<T>(key: string, value: T): Promise<void> {

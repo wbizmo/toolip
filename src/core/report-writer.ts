@@ -204,7 +204,7 @@ export function renderMarkdownReport(report: ToolipReport): string {
 
 - ID: \`${finding.id}\`
 - Severity: **${finding.severity.toUpperCase()}**
-- Category: ${finding.category}${fileLine}${evidenceLine}
+- Category: ${finding.category}${fileLine}${evidenceLine}${finding.advisoryEnrichmentId ? `\n- Advisory enrichment: ${finding.advisoryEnrichmentId}` : ''}
 
 ${finding.message}
 
@@ -224,6 +224,23 @@ ${finding.message}
     ? `\n## Analysis\n\n- State: **${report.analysis.state.toUpperCase()}**${report.analysis.reasons.map((reason) => `\n- ${reason}`).join('')}${coverageSection}\n`
     : '';
 
+  const advisorySection = report.advisoryEnrichment
+    ? '\n## Advisory enrichment\n\nState: ' +
+      report.advisoryEnrichment.state +
+      '\n' +
+      report.advisoryEnrichment.advisories
+        .map(
+          (item) =>
+            '- ' +
+            item.id +
+            ': ' +
+            item.sources
+              .map((source) => source.source + ' ' + source.status)
+              .join(', ')
+        )
+        .join('\n') +
+      '\n'
+    : '';
   return `# Toolip Report
 
 Generated: ${report.generatedAt}
@@ -242,7 +259,7 @@ Command: \`${report.command}\`
 | Low | ${report.summary.low} |
 | Info | ${report.summary.info} |
 | Total | ${report.summary.totalFindings} |
-${analysisSection}
+${analysisSection}${advisorySection}
 ## Findings
 
 ${findings}

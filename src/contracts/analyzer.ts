@@ -4,6 +4,8 @@ import type { Finding } from './finding.js';
 export type AnalyzerContext = {
   root: string;
   signal?: AbortSignal;
+  /** Absolute runner deadline for bounded optional work. */
+  deadlineAt?: number;
   cache?: AnalyzerCache;
   options?: Record<string, unknown>;
 };

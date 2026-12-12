@@ -20,7 +20,10 @@ describe('DependencyConfusionAnalyzer', () => {
 
       const analyzer = new DependencyConfusionAnalyzer(async () => true);
 
-      const result = await analyzer.analyze({ root });
+      const result = await analyzer.analyze({
+        root,
+        options: { allowPrivateNameLookup: true }
+      });
 
       expect(result.findings).toHaveLength(1);
       expect(result.findings[0]?.ruleId).toBe('TLP-CONFUSION-001');
@@ -55,7 +58,10 @@ describe('DependencyConfusionAnalyzer', () => {
         return false;
       }, 2);
 
-      const result = await analyzer.analyze({ root });
+      const result = await analyzer.analyze({
+        root,
+        options: { allowPrivateNameLookup: true }
+      });
 
       expect(peak).toBe(2);
       expect(result.findings).toEqual([]);
@@ -84,7 +90,7 @@ describe('DependencyConfusionAnalyzer', () => {
       const result = await new DependencyConfusionAnalyzer(async () => {
         lookups += 1;
         return false;
-      }).analyze({ root });
+      }).analyze({ root, options: { allowPrivateNameLookup: true } });
 
       expect(lookups).toBe(5_000);
       expect(result.coverage).toMatchObject({
@@ -115,7 +121,7 @@ describe('DependencyConfusionAnalyzer', () => {
       const result = await new DependencyConfusionAnalyzer(async () => {
         lookups += 1;
         return true;
-      }).analyze({ root });
+      }).analyze({ root, options: { allowPrivateNameLookup: true } });
 
       expect(lookups).toBe(0);
       expect(result.coverage).toMatchObject({
@@ -145,7 +151,7 @@ describe('DependencyConfusionAnalyzer', () => {
       const result = await new DependencyConfusionAnalyzer(async () => {
         lookups += 1;
         return true;
-      }).analyze({ root });
+      }).analyze({ root, options: { allowPrivateNameLookup: true } });
 
       expect(lookups).toBe(0);
       expect(result.coverage.state).toBe('failed');

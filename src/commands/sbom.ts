@@ -33,6 +33,7 @@ type SbomOptions = {
   projectId?: string;
   attestationOutput?: string;
   allowGoToolExecution?: boolean;
+  offline?: boolean;
   pythonTarget?: string;
   goTarget?: string;
   cargoTarget?: string;
@@ -66,6 +67,10 @@ export function registerSbomCommand(program: Command): void {
     .option('-p, --path <path>', 'Project path to inspect.', process.cwd())
     .option('-f, --format <format>', 'cyclonedx or spdx.', 'cyclonedx')
     .option('-o, --output <file>', 'Write JSON to a file instead of stdout.')
+    .option(
+      '--offline',
+      'Disallow Go subprocesses and remote provenance checks.'
+    )
     .option(
       '--allow-go-tool-execution',
       'Explicitly run Go module graph commands on the captured metadata; may query proxy.golang.org and sum.golang.org.'
@@ -108,6 +113,13 @@ export function registerSbomCommand(program: Command): void {
     )
     .action(async (options: SbomOptions) => {
       assertFormat(options.format);
+      if (
+        options.offline &&
+        (options.allowGoToolExecution || options.npmProvenancePolicy)
+      )
+        throw new Error(
+          'Offline SBOM cannot enable Go tool execution or remote provenance verification.'
+        );
 
       const signingOptions = [
         options.signingKey,
@@ -143,6 +155,7 @@ export function registerSbomCommand(program: Command): void {
       const document = await generateSbom(snapshot.root, options.format, {
         fileSource: dependencyFileSourceFromSnapshot(snapshot),
         allowGoToolExecution: options.allowGoToolExecution,
+        offline: options.offline,
         pythonTarget: options.pythonTarget
           ? parsePythonTargetProfileJson(options.pythonTarget)
           : undefined,
