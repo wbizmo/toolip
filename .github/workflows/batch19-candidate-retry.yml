@@ -1,0 +1,37 @@
+name: Batch 19 candidate retry (no publication)
+on:
+  push:
+    branches: [validation/batch19-candidate-retry-20261212]
+    paths: ['.github/workflows/batch19-candidate-retry.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    name: Retry only exact v3.2.1 candidate qualification
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ce6edaa9da5ccee123f3f908ca2da8582bb90ddb
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.24.0'
+          check-latest: false
+      - name: Verify exact source and focused release asset tests
+        run: |
+          test "$(git rev-parse HEAD)" = ce6edaa9da5ccee123f3f908ca2da8582bb90ddb
+          test "$(git rev-parse HEAD^{tree})" = f89316a7e33058c9b429bff9e942db9ebd086d88
+          node --test tests/release-artifacts.test.mjs
+      - name: Full release check, no publication
+        run: npm run release:check
+      - name: Retain immutable candidate package
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: toolip-v3.2.1-candidate
+          path: toolip-3.2.1.tgz
+          if-no-files-found: error
+          retention-days: 90
