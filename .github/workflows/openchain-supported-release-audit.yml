@@ -1,0 +1,45 @@
+name: Supported published Toolip advisory audit
+on:
+  schedule:
+    - cron: '17 6 * * 2'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  published:
+    name: Published toolip@2.2.1 source-reference advisory audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout exact npm gitHead source reference
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: c7b0658a03a4832342262775bce58b4be3098f8b
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: '24.24.0'
+          check-latest: false
+      - name: Verify source identity and capture advisory evidence without installation
+        run: |
+          test "$(git rev-parse HEAD)" = 'c7b0658a03a4832342262775bce58b4be3098f8b'
+          mkdir evidence
+          cp package-lock.json evidence/
+          cp package.json evidence/
+          : > "$RUNNER_TEMP/toolip-audit-global.npmrc"
+          set +e
+          npm audit --package-lock-only --ignore-scripts --audit-level=low --json --registry=https://registry.npmjs.org/ --userconfig=/dev/null --globalconfig="$RUNNER_TEMP/toolip-audit-global.npmrc" > evidence/audit.json
+          rc=$?
+          set -e
+          printf '%s\n' "$rc" > evidence/audit-exit.txt
+          sha256sum evidence/package-lock.json evidence/package.json evidence/audit.json evidence/audit-exit.txt > evidence/sha256-manifest.txt
+      - name: Retain dated evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: supported-release-2.2.1-source-reference-evidence
+          path: evidence/
+          retention-days: 90
+          if-no-files-found: error
+      - name: Block on advisory findings or audit failure
+        run: test "$(cat evidence/audit-exit.txt)" = 0

@@ -13,7 +13,9 @@ Security fixes are provided for the latest stable Toolip release. Older releases
 
 Do not disclose vulnerabilities publicly before maintainers have had a reasonable opportunity to investigate.
 
-Report suspected vulnerabilities through GitHub's private vulnerability reporting feature for the Toolip repository.
+Report suspected vulnerabilities through GitHub's private vulnerability reporting feature for the Toolip repository. If unavailable, email **williams@zivoralabs.xyz** with subject `Toolip security report`, requesting confidential handling. Do not include live credentials.
+
+Open-source license and compliance inquiries may be sent to **williams@zivoralabs.xyz** with subject `Toolip license compliance`. This is the shared Zivora Labs programme intake route. See [OpenChain programme](docs/OPENCHAIN-PROGRAMME.md).
 
 Include, where possible:
 
