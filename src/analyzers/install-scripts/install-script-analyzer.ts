@@ -103,6 +103,7 @@ async function exists(filePath: string): Promise<boolean> {
 }
 
 export class InstallScriptAnalyzer implements Analyzer {
+  readonly isolation = { module: import.meta.url, exportName: 'InstallScriptAnalyzer' };
   readonly id = 'install-script-behavior';
   readonly version = '1.0.1';
 
