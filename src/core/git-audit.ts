@@ -58,7 +58,6 @@ export async function runGitAudit(
   const relativePaths = context.files.map((file) => file.relativePath);
   const gitignorePath = path.join(context.root, '.gitignore');
   const gitignorePresent = stagedGitignore ? stagedGitignore.content !== null : await exists(gitignorePath);
-  const gitignoreContent = stagedGitignore?.content ?? '';
   const findings: Finding[] = [];
 
   for (const file of relativePaths) {
