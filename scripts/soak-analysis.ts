@@ -78,7 +78,10 @@ try {
       `export const soakValue${index} = ${index};\n`
     );
   }
-  await writeFile(path.join(root, '.gitignore'), '.env*\n*.pem\n*.key\nnode_modules/\n');
+  await writeFile(
+    path.join(root, '.gitignore'),
+    '.env*\n*.pem\n*.key\nnode_modules/\n'
+  );
   const home = await mkdtemp(path.join(os.tmpdir(), 'toolip-soak-git-'));
   try {
     const config = path.join(home, '.gitconfig');
@@ -101,8 +104,32 @@ try {
       windowsHide: true,
       shell: false
     };
-    execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', 'init', '--template='], options);
-    execFileSync('git', ['-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', 'add', '-A', '--', '.'], options);
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'core.fsmonitor=false',
+        '-c',
+        'protocol.allow=never',
+        'init',
+        '--template='
+      ],
+      options
+    );
+    execFileSync(
+      'git',
+      [
+        '-c',
+        'core.fsmonitor=false',
+        '-c',
+        'protocol.allow=never',
+        'add',
+        '-A',
+        '--',
+        '.'
+      ],
+      options
+    );
   } finally {
     await rm(home, { recursive: true, force: true });
   }
