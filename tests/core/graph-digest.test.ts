@@ -117,6 +117,40 @@ describe('dependency graph digest', () => {
     expect(digest).toMatch(/^[a-f0-9]{64}$/u);
   }, 30_000);
 
+  it('preserves canonical hashing beyond the old 256 MiB graph byte ceiling', () => {
+    const pkg = {
+      id: 'npm:large',
+      ecosystem: 'npm' as const,
+      name: 'large',
+      version: '1.0.0',
+      direct: true,
+      development: false,
+      source: 'x'.repeat(1024 * 1024),
+      installPath: 'node_modules/large'
+    };
+    const packages = Array.from({ length: 257 }, () => pkg);
+    const graph: DependencyGraphDigestInput = {
+      manager: 'npm',
+      complete: true,
+      packages,
+      edges: [],
+      warnings: []
+    };
+    const canonical = canonicalJson(pkg);
+    const expected = createHash('sha256').update(
+      'toolip-dependency-graph-v1\0'
+    );
+    expected.update('{"complete":true,"edges":[],"manager":"npm","packages":[');
+    for (let index = 0; index < packages.length; index += 1) {
+      if (index > 0) expected.update(',');
+      expected.update(canonical);
+    }
+    expected.update(
+      '],"schema":"toolip.dependency-graph/v1","unresolvedDependencies":[],"warnings":[]}'
+    );
+    expect(digestDependencyGraph(graph)).toBe(expected.digest('hex'));
+  }, 120_000);
+
   it('digests the 250k package ceiling with eight edges per package', () => {
     const packageCount = 250_000;
     const packages = Array.from({ length: packageCount }, (_, index) => ({
