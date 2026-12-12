@@ -1577,3 +1577,11 @@ and rejects complex keys. The Go module declaration append now iterates instead
 of passing an unbounded array as function arguments; append work is linear in
 declarations with the existing output storage. No graph completeness or source
 budget was relaxed. The before/after measurements are in [benchmarks](BENCHMARKS.md).
+
+## Batch 19 review — 2026-12-12
+
+The large independent AST path validates aggregate canonical path uniqueness and source bytes before splitting into batches of at most 50,000. Parsing the independence proof now occurs within the same terminable worker as planning or analysis; local import-equals and import-type references prevent unsafe partitioning. The metadata pass is O(F + B) time and O(F) path-index and batch-reference space; each proof and planner pays its own parser/traversal work and bounded component analysis cost. Only one worker and one waiter are allowed on the main-thread path. Global output maps remain O(F + R) for F inputs and R findings; source buffers and compiler state remain separately budgeted. Cancellation terminates synchronous proof parsing. Candidate tests must confirm rejection of connected inputs, cancellation and digest parity. The measured 1M full scan and 2M/5M/10M sampled stress remain evidence of their recorded revisions, not new measurements of this correction.
+
+Release asset verification performs one streaming hash pass over each authenticated asset and checks exact names, sizes and source/tree identity. For A assets and B total bytes, time is O(A + B), with O(A) manifest/index state and bounded streaming buffers. Nonblocking file opens and post-open identity checks reject unsupported inputs without waiting on FIFOs. The release builder performs platform-specific external archive extraction, dependency installation and compilation; their costs depend on the upstream runtime and dependency graph, not a generic linear scanner bound.
+
+The owner accepted the completed 2M bounded experiment in place of full 2M analysis. Final independent regression, additional ecosystem and endurance evidence remain tracked by #55.

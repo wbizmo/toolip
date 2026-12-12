@@ -121,20 +121,29 @@ jobs:
 
       - name: Retrieve the verified released tarball
         if: steps.availability.outputs.should_publish == 'true'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          VERSION="$(node -p "require('./package.json').version")"
-          mkdir verified-release
-          gh release download "v$VERSION" --dir verified-release
-          for asset in verified-release/*; do
-            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/github-release.yml" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
-          done
-          MANIFEST_SHA="$(sha256sum verified-release/release-manifest.json | cut -d ' ' -f 1)"
-          node scripts/verify-release-artifacts.mjs verified-release "$VERSION" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$MANIFEST_SHA"
-          cp "verified-release/toolip-${VERSION}.tgz" "toolip-${VERSION}.tgz"
-          node scripts/verify-tarball.mjs "toolip-${VERSION}.tgz"
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { execFileSync } = require('node:child_process');
+            const { createHash } = require('node:crypto');
+            const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid version');
+            const repoName = context.repo.owner + '/' + context.repo.repo;
+            const run = (file, argv) => execFileSync(file, argv, { stdio: 'inherit', timeout: 120000 });
+            fs.mkdirSync('verified-release');
+            run('gh', ['release', 'download', 'v' + version, '--dir', 'verified-release', '--repo', repoName]);
+            for (const name of fs.readdirSync('verified-release')) {
+              run('gh', ['attestation', 'verify', 'verified-release/' + name, '--repo', repoName, '--signer-workflow', repoName + '/.github/workflows/github-release.yml', '--source-digest', context.sha, '--deny-self-hosted-runners']);
+            }
+            const digest = createHash('sha256').update(fs.readFileSync('verified-release/release-manifest.json')).digest('hex');
+            const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();
+            run('node', ['scripts/verify-release-artifacts.mjs', 'verified-release', version, context.sha, tree, digest]);
+            const tarball = 'toolip-' + version + '.tgz';
+            fs.copyFileSync('verified-release/' + tarball, tarball);
+            run('node', ['scripts/verify-tarball.mjs', tarball]);
 
       - name: Attest and verify the exact packed release candidate
         if: steps.availability.outputs.should_publish == 'true'

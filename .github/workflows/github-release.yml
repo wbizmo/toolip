@@ -103,26 +103,54 @@ jobs:
         with:
           subject-path: release-assets/*
       - name: Create and verify draft release before publication
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          VERSION="$(node -p "require('./package.json').version")"
-          TAG="v$VERSION"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release already exists; inspect it before retrying."
-            exit 1
-          fi
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null; then
-            echo "Tag already exists; refusing to overwrite."
-            exit 1
-          fi
-          for asset in release-assets/*; do
-            gh attestation verify "$asset" --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/github-release.yml" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
-          done
-          gh release create "$TAG" release-assets/* --draft --target "$GITHUB_SHA" --title "Toolip $TAG" --notes-file "RELEASE_NOTES_$TAG.md"
-          mkdir downloaded-assets
-          gh release download "$TAG" --dir downloaded-assets
-          MANIFEST_SHA="$(sha256sum release-assets/release-manifest.json | cut -d ' ' -f 1)"
-          node scripts/verify-release-artifacts.mjs downloaded-assets "$VERSION" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" "$MANIFEST_SHA"
-          gh release edit "$TAG" --draft=false
+        with:
+          script: |
+            const fs = require('node:fs');
+            const { execFileSync } = require('node:child_process');
+            const { createHash } = require('node:crypto');
+            const { version } = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid version');
+            const tag = 'v' + version;
+            const repo = context.repo;
+            const args = { owner: repo.owner, repo: repo.repo, tag };
+            try {
+              await github.rest.repos.getReleaseByTag(args);
+              throw new Error('Release already exists; inspect it before retrying.');
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+            try {
+              await github.rest.git.getRef({ owner: repo.owner, repo: repo.repo, ref: 'tags/' + tag });
+              throw new Error('Tag already exists; refusing to overwrite.');
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+            const run = (file, argv) => execFileSync(file, argv, { stdio: 'inherit', timeout: 120000 });
+            const repoName = repo.owner + '/' + repo.repo;
+            const assets = fs.readdirSync('release-assets').map(name => 'release-assets/' + name);
+            for (const asset of assets) {
+              run('gh', ['attestation', 'verify', asset, '--repo', repoName, '--signer-workflow', repoName + '/.github/workflows/github-release.yml', '--source-digest', context.sha, '--deny-self-hosted-runners']);
+            }
+            const draft = await github.rest.repos.createRelease({
+              owner: repo.owner, repo: repo.repo, tag_name: tag,
+              target_commitish: context.sha, name: 'Toolip ' + tag,
+              body: fs.readFileSync('RELEASE_NOTES_' + tag + '.md', 'utf8'), draft: true
+            });
+            if (!draft.data.draft) throw new Error('Expected a draft release');
+            run('gh', ['release', 'upload', tag, ...assets, '--repo', repoName]);
+            fs.mkdirSync('downloaded-assets');
+            run('gh', ['release', 'download', tag, '--dir', 'downloaded-assets', '--repo', repoName]);
+            const digest = createHash('sha256').update(fs.readFileSync('release-assets/release-manifest.json')).digest('hex');
+            const tree = execFileSync('git', ['rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();
+            run('node', ['scripts/verify-release-artifacts.mjs', 'downloaded-assets', version, context.sha, tree, digest]);
+            // Create the exact tag only after the complete uploaded asset set verifies.
+            // If a tag appeared concurrently, the API rejects creation; never overwrite it.
+            await github.rest.git.createRef({
+              owner: repo.owner, repo: repo.repo, ref: 'refs/tags/' + tag, sha: context.sha
+            });
+            await github.rest.repos.updateRelease({
+              owner: repo.owner, repo: repo.repo, release_id: draft.data.id, draft: false
+            });

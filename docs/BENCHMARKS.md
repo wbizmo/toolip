@@ -889,3 +889,7 @@ These are controlled synthetic workloads, not a universal speed or memory
 budget. Remaining release work includes complete graph evidence for bounded or
 unsupported paths, independently repeated graph/axis sweeps, full integration
 and accuracy qualification, and larger stress tiers under #55.
+
+## Batch 19 supported-scale decision — December 12, 2026
+
+The full repository benchmark tier for v3.2.1 is 1M files. The owner accepted the completed 2M-file bounded stress experiment in place of a full 2M scorecard. The 2M, 5M and 10M results measure exact inventory and file-size verification plus a deterministic 0.2% security sample; they remain separate from whole-repository analysis. See [release gate #55](https://github.com/wbizmo/toolip/issues/55) and [release validation](RELEASE-VALIDATION.md).
