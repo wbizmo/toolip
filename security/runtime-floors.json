@@ -1,0 +1,15 @@
+{
+  "$comment": "Single source of truth for the minimum patched Node.js release per supported major. Raise only after reading the upstream advisory; keep package.json#engines.node, src/core/runtime-check.ts and CI in sync (tests enforce this).",
+  "verifiedOn": "2026-12-12",
+  "sources": [
+    "https://nodejs.org/en/blog/vulnerability/december-2026-security-releases"
+  ],
+  "floors": {
+    "22": "22.24.0",
+    "24": "24.24.0"
+  },
+  "recommended": {
+    "22": "22.24.0",
+    "24": "24.24.0"
+  }
+}

@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 import chalk from 'chalk';
 import { access } from 'node:fs/promises';
 import path from 'node:path';
+import { assessNodeRuntime } from '../core/runtime-check.js';
 import { TOOLIP_VERSION } from '../config/version.js';
 
 async function canAccess(filePath: string): Promise<boolean> {
@@ -19,6 +20,7 @@ export function registerSelfTestCommand(program: Command): void {
     .description('Run Toolip internal diagnostics.')
     .action(async () => {
       const checks = [
+        { label: 'Supported patched Node.js', passed: assessNodeRuntime(process.versions.node).status === 'ok' },
         {
           label: 'CLI Loaded',
           passed: true

@@ -6,6 +6,7 @@ export const toolipConfigSchema = z.object({
   exclude: z.array(z.string()).default([]),
   rules: z
     .record(
+      z.string(),
       z.object({
         enabled: z.boolean().optional(),
         severity: z
