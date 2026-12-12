@@ -214,6 +214,48 @@ async function largeIndependentBatches(
   return { batches, remaining };
 }
 
+/** Stable bounded-run merge sort; each checkpoint yields before checking the deadline. */
+export async function orderAstComponentsWithinBudget(
+  components: string[][],
+  remaining: () => number
+): Promise<string[][]> {
+  const chunkSize = 2048;
+  const compare = (left: string[], right: string[]) =>
+    (left[0] ?? '').localeCompare(right[0] ?? '');
+  const checkpoint = async (): Promise<void> => {
+    remaining();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    remaining();
+  };
+  for (let start = 0; start < components.length; start += chunkSize) {
+    await checkpoint();
+    const end = Math.min(start + chunkSize, components.length);
+    const run = components.slice(start, end).sort(compare);
+    for (let index = 0; index < run.length; index++)
+      components[start + index] = run[index]!;
+  }
+  let source = components;
+  let target = new Array<string[]>(components.length);
+  for (let width = chunkSize; width < source.length; width *= 2) {
+    for (let start = 0; start < source.length; start += 2 * width) {
+      let left = start;
+      const middle = Math.min(start + width, source.length);
+      let right = middle;
+      const end = Math.min(start + 2 * width, source.length);
+      for (let out = start; out < end; out++) {
+        if (out % chunkSize === 0) await checkpoint();
+        if (left < middle && (right >= end || compare(source[left]!, source[right]!) <= 0))
+          target[out] = source[left++]!;
+        else
+          target[out] = source[right++]!;
+      }
+    }
+    [source, target] = [target, source];
+  }
+  remaining();
+  return source;
+}
+
 /** Build a bounded import-component plan in a killable worker. */
 export async function planAstProjectInWorker(
   inputs: readonly AstProjectInput[],
@@ -238,11 +280,10 @@ export async function planAstProjectInWorker(
       for (const [key, value] of plan.componentDigests) componentDigests.set(key, value);
       for (const [key, value] of plan.dependencyDigests) dependencyDigests.set(key, value);
     }
+    const ordered = await orderAstComponentsWithinBudget(components, remaining);
     remaining();
     return {
-      components: components.sort((left, right) =>
-        (left[0] ?? '').localeCompare(right[0] ?? '')
-      ),
+      components: ordered,
       componentDigests,
       dependencyDigests,
       projectWide: false

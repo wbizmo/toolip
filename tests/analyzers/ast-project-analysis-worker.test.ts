@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   analyzeAstProjectInWorker,
   planAstProjectInWorker,
-  getAstWorkerQueueMetrics
+  getAstWorkerQueueMetrics,
+  orderAstComponentsWithinBudget
 } from '../../src/analyzers/ast/project-analysis-worker-client.js';
 import {
   analyzeAstProjectByComponents,
@@ -549,4 +550,22 @@ describe('killable AST project analysis', () => {
     await workerStarted;
     await expect(planning).rejects.toMatchObject({ name: 'AbortError' });
   }, 25_000);
+});
+
+describe('bounded final component ordering', () => {
+  it('matches stable ordering across multiple runs', async () => {
+    const components = Array.from({ length: 5000 }, (_, index) => [
+      'src/' + String((index * 137) % 5000).padStart(5, '0') + '.ts'
+    ]);
+    const expected = [...components].sort((left, right) => left[0]!.localeCompare(right[0]!));
+    expect(await orderAstComponentsWithinBudget(components, () => 1000)).toEqual(expected);
+  });
+  it('rejects a deadline exhausted during the final ordering', async () => {
+    const components = Array.from({ length: 5000 }, (_, index) => ['src/' + index]);
+    let checks = 0;
+    await expect(orderAstComponentsWithinBudget(components, () => {
+      if (++checks === 8) throw Object.assign(new Error('deadline exhausted'), { name: 'TimeoutError' });
+      return 1;
+    })).rejects.toMatchObject({ name: 'TimeoutError' });
+  });
 });

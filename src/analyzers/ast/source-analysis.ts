@@ -3433,6 +3433,7 @@ export async function partitionIndependentAstInputs(
         source.referencedFiles.length === 0 &&
         source.typeReferenceDirectives.length === 0 &&
         source.libReferenceDirectives.length === 0 &&
+        !hasUnresolvedModuleLoad(source) &&
         localModuleSpecifiers(source).every(
           (specifier) => specifier.startsWith('node:') && isBuiltin(specifier)
         );
@@ -3442,6 +3443,26 @@ export async function partitionIndependentAstInputs(
     if (!independent) return undefined;
   }
   return batches;
+}
+
+function hasUnresolvedModuleLoad(sourceFile: ts.SourceFile): boolean {
+  const pending: ts.Node[] = [sourceFile];
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!node) continue;
+    if (ts.isCallExpression(node)) {
+      const target = node.expression;
+      const argument = node.arguments[0];
+      if (
+        (target.kind === ts.SyntaxKind.ImportKeyword ||
+          (ts.isIdentifier(target) && target.text === 'require')) &&
+        !(argument && ts.isStringLiteralLike(argument))
+      )
+        return true;
+    }
+    ts.forEachChild(node, (child) => { pending.push(child); });
+  }
+  return false;
 }
 
 function localModuleSpecifiers(sourceFile: ts.SourceFile): string[] {

@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { writeFile, stat, readFile } from 'node:fs/promises';
+import { stat, readFile } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import {
   expectedAssetNames,
-  verifyReleaseArtifacts
+  writeVerifiedReleaseManifest
 } from './verify-release-artifacts.mjs';
 
 const dir = path.resolve('release-assets');
@@ -34,15 +34,5 @@ for (const name of expectedAssetNames(version)) {
     sha256: h.digest('hex')
   });
 }
-const payload =
-  JSON.stringify(
-    { schema: 'toolip.dev/release-assets/v1', ...identity, assets },
-    null,
-    2
-  ) + '\n';
-const digest = createHash('sha256').update(payload).digest('hex');
-await writeFile(path.join(dir, 'release-manifest.json'), payload, {
-  flag: 'wx'
-});
-await verifyReleaseArtifacts(dir, identity, digest);
+const digest = await writeVerifiedReleaseManifest(dir, identity, assets);
 console.log('Release manifest SHA-256: ' + digest);

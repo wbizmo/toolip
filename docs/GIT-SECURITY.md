@@ -1,6 +1,6 @@
 # Git Security Behavior
 
-Toolip v3.2.1 scans staged content, manages Git hooks and applies ignore rules as described below. Users of the current stable v2.2.1 release should consult its [versioned documentation](https://github.com/wbizmo/toolip/tree/v2.2.1).
+The v3.2.1 source (unreleased until its versioned release is published) scans staged content, manages Git hooks and applies ignore rules as described below. Users of the current stable v2.2.1 release should consult its [versioned documentation](https://github.com/wbizmo/toolip/tree/v2.2.1).
 
 ## Pre-commit scans what will be committed
 

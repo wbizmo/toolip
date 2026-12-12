@@ -91,8 +91,8 @@ Normal CI (`.github/workflows/ci.yml`, cross-platform build/test/coverage and pa
 2. In the final release PR, set version to `3.2.1` in `package.json`, synchronize `package-lock.json`, update README and living docs, create the changelog entry and `RELEASE_NOTES_v3.2.1.md`.
 3. Validate advisories, the benchmark/fuzzing budgets, packed tarball installation, CLI smoke tests, signatures/provenance, cross-platform CI and `npm run release:check`.
 4. Obtain explicit owner approval for public release.
-5. Manually dispatch `github-release.yml` on `main` with version `3.2.1` and confirmation `release toolip`. Verify tag `v3.2.1` points to the intended exact commit.
-6. Separately manually dispatch `publish.yml` on `main` with version `3.2.1` and `publish toolip`. Verify installed package, registry version and provenance after publishing.
+5. Freeze `main` at the approved release commit until npm publication completes. Do not merge or push other changes during this window. Manually dispatch `github-release.yml` on `main` with version `3.2.1` and confirmation `release toolip`. Verify tag `v3.2.1` points to the intended exact commit.
+6. Confirm `main` still points to the immutable release tag. If it has advanced, stop and prepare a separately approved new version rather than moving the tag. Separately manually dispatch `publish.yml` on `main` with version `3.2.1` and `publish toolip`. Verify installed package, registry version and provenance after publishing.
 
 ## Emergency exceptions
 

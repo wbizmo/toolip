@@ -1,5 +1,5 @@
-import { constants, createReadStream } from 'node:fs';
-import { lstat, open, readdir } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, open, readdir, unlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -25,9 +25,8 @@ export function expectedAssetNames(version) {
 }
 
 async function openRegular(file, maxBytes) {
-  const before = await lstat(file);
-  if (!before.isFile() || before.isSymbolicLink() || before.size > maxBytes)
-    throw new Error('Unsafe or oversized release file.');
+  // Open first; all validation and content reads bind to this descriptor.
+  // Nonblocking open prevents FIFO substitution from hanging the verifier.
   const handle = await open(
     file,
     constants.O_RDONLY |
@@ -36,14 +35,9 @@ async function openRegular(file, maxBytes) {
   );
   try {
     const actual = await handle.stat();
-    if (
-      !actual.isFile() ||
-      actual.dev !== before.dev ||
-      actual.ino !== before.ino ||
-      actual.size !== before.size ||
-      actual.size > maxBytes
-    )
-      throw new Error('Release file identity changed.');
+    if (!actual.isFile() || actual.size > maxBytes)
+      throw new Error('Unsafe or oversized release file.');
+    await assertStable(handle, actual, file);
     return { handle, actual };
   } catch (error) {
     await handle.close();
@@ -69,6 +63,29 @@ async function assertStable(handle, actual, file) {
     entry.ctimeMs !== actual.ctimeMs
   )
     throw new Error('Release file changed while verifying.');
+}
+
+/** Publish only a verified manifest; preserve any preexisting exclusive target. */
+export async function writeVerifiedReleaseManifest(directory, identity, assets) {
+  const file = path.join(directory, manifestName);
+  const payload =
+    JSON.stringify({ schema: 'toolip.dev/release-assets/v1', ...identity, assets }, null, 2) + '\n';
+  const digest = createHash('sha256').update(payload).digest('hex');
+  const handle = await open(file, 'wx', 0o600);
+  let created;
+  try {
+    created = await handle.stat();
+    await handle.writeFile(payload);
+    await handle.close();
+    await verifyReleaseArtifacts(directory, identity, digest);
+    return digest;
+  } catch (error) {
+    await handle.close().catch(() => {});
+    const entry = await lstat(file).catch(() => undefined);
+    if (created && entry?.isFile() && entry.dev === created.dev && entry.ino === created.ino)
+      await unlink(file);
+    throw error;
+  }
 }
 
 export async function verifyReleaseArtifacts(
@@ -147,8 +164,7 @@ export async function verifyReleaseArtifacts(
         throw new Error('Release asset size mismatch.');
       const hash = createHash('sha256');
       let count = 0;
-      for await (const chunk of createReadStream(assetPath, {
-        fd: assetHandle.fd,
+      for await (const chunk of assetHandle.createReadStream({
         autoClose: false,
         start: 0,
         end: asset.bytes - 1
