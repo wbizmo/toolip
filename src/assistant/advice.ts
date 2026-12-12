@@ -1,7 +1,11 @@
+import { Agent, request } from 'node:http';
 import { realpath } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { readBoundedUtf8File } from '../core/bounded-file.js';
+import {
+  readBoundedUtf8File,
+  readBoundedRegularFile
+} from '../core/bounded-file.js';
 import { redactSensitiveText } from '../core/safe-output.js';
 import { optionalJson, record } from '../core/optional-http.js';
 import { ToolipError } from '../errors/toolip-error.js';
@@ -85,10 +89,13 @@ export async function loadPatchContext(
     throw new ToolipError('Patch location is not an eligible project file.');
   if ((await realpath(requested)) !== requested)
     throw new ToolipError('Patch context cannot follow a symlink.');
-  const text = await readBoundedUtf8File(requested, 256 * 1024);
+  const bytes = await readBoundedRegularFile(requested, 256 * 1024);
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
   if ((await realpath(requested)) !== requested)
     throw new ToolipError('Patch context changed during read.');
-  const before = text.split(/\r?\n/u)[line - 1];
+  const lines = text.split(/\r?\n/u);
+  if (!text || text.endsWith('\n')) lines.pop();
+  const before = lines[line - 1];
   if (!safeLine(before))
     throw new ToolipError(
       'Patch line is missing, sensitive or outside its budget.'
@@ -97,7 +104,7 @@ export async function loadPatchContext(
     file: relative.split(path.sep).join('/'),
     line,
     before,
-    sha256: createHash('sha256').update(text).digest('hex')
+    sha256: createHash('sha256').update(bytes).digest('hex')
   };
 }
 
@@ -140,7 +147,12 @@ export async function loadAdviceEvidence(
       safeCategories.has(finding.category)
         ? finding.category
         : 'other',
-    location: cleaned(finding.file, 1024) || undefined,
+    location:
+      typeof finding.file === 'string' &&
+      finding.file.length <= 1024 &&
+      cleaned(finding.file, 1024) === finding.file
+        ? finding.file
+        : undefined,
     title: cleaned(finding.title, 512),
     evidence: cleaned(finding.message, 2048),
     recommendation: cleaned(finding.recommendation, 2048)
@@ -181,9 +193,11 @@ export async function advise(
       /^[A-Za-z0-9_./-]+$/u.test(patch.file) &&
       !patch.file.startsWith('/') &&
       !patch.file.split('/').some((part) => part.startsWith('.')) &&
-      patch.file === evidence.location
+      patch.file === evidence.location?.replace(/^\.\//u, '')
         ? patch
         : undefined;
+    if (patch && !validPatch)
+      throw new ToolipError('Requested patch context could not be attached.');
     const facts = Object.freeze({
       severity: severities.has(evidence.severity) ? evidence.severity : 'info',
       category: safeCategories.has(evidence.category)
@@ -232,19 +246,83 @@ export async function advise(
   }
 }
 
+// Dedicated HTTP agent bypasses global fetch and environment proxy dispatch.
+const directLoopback: typeof fetch = async (input, init) => {
+  if (
+    String(input) !== 'http://127.0.0.1:11434/api/generate' ||
+    typeof init?.body !== 'string'
+  )
+    throw new ToolipError('Invalid loopback request.');
+  const body = init.body;
+  const agent = new Agent({ keepAlive: false });
+  try {
+    return await new Promise<Response>((resolve, reject) => {
+      const req = request(
+        {
+          hostname: '127.0.0.1',
+          port: 11434,
+          path: '/api/generate',
+          method: 'POST',
+          agent,
+          signal: init.signal ?? undefined,
+          headers: {
+            'content-type': 'application/json',
+            'content-length': Buffer.byteLength(body)
+          }
+        },
+        async (res) => {
+          try {
+            const chunks: Buffer[] = [];
+            let length = 0;
+            for await (const chunk of res) {
+              const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+              length += bytes.length;
+              if (length > 65536)
+                throw new ToolipError('Model response exceeded its budget.');
+              chunks.push(bytes);
+            }
+            resolve(
+              new Response(new Uint8Array(Buffer.concat(chunks)), {
+                status: res.statusCode ?? 500
+              })
+            );
+          } catch (error) {
+            res.destroy();
+            reject(error);
+          }
+        }
+      );
+      req.on('error', reject);
+      req.end(body);
+    });
+  } finally {
+    agent.destroy();
+  }
+};
+
 export function localModel(
   model: string,
   fetchImplementation?: typeof fetch
 ): AdviceProvider {
-  if (!/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/u.test(model))
+  if (
+    !/^[A-Za-z0-9][A-Za-z0-9_.:-]{0,100}$/u.test(model) ||
+    /cloud/i.test(model)
+  )
     throw new ToolipError('Invalid local model name.');
   return async (facts, signal) => {
+    if (
+      !fetchImplementation &&
+      process.env.TOOLIP_LOCAL_MODEL_NETWORK_ISOLATED !== '1'
+    )
+      throw new ToolipError(
+        'Use an operator-verified network-isolated Ollama daemon with cloud disabled.'
+      );
     const response = record(
       await optionalJson(new URL('http://127.0.0.1:11434/api/generate'), {
         allowed: true,
         method: 'POST',
         signal,
-        fetchImplementation,
+        fetchImplementation: fetchImplementation ?? directLoopback,
         maxBytes: 65536,
         timeoutMs: 60000,
         headers: { 'content-type': 'application/json' },

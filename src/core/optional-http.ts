@@ -6,12 +6,13 @@ export type OptionalHttpOptions = {
   offline?: boolean;
   signal?: AbortSignal;
   fetchImplementation?: typeof fetch;
-  method?: 'GET' | 'POST' | 'HEAD';
+  method?: 'GET' | 'POST' | 'HEAD' | 'PATCH';
   headers?: Record<string, string>;
   body?: string;
   maxBytes?: number;
   timeoutMs?: number;
   retryRead?: boolean;
+  acceptEmptyList404?: boolean;
 };
 
 /** Only trusted callers choose destinations. Never follow provider redirects. */
@@ -70,8 +71,11 @@ export async function optionalJson(
             code: 'FETCH_ERROR'
           });
         }
-        if (!response.ok) {
-          await response.body?.cancel().catch(() => undefined);
+        if (
+          !response.ok &&
+          !(options.acceptEmptyList404 && response.status === 404)
+        ) {
+          void response.body?.cancel().catch(() => undefined);
           throw Object.assign(
             new Error('Provider returned HTTP ' + response.status + '.'),
             { statusCode: response.status, headers: response.headers }
@@ -101,11 +105,22 @@ export async function optionalJson(
             chunks.push(next.value);
           }
           signal.throwIfAborted();
-          return JSON.parse(
+          const value = JSON.parse(
             new TextDecoder('utf-8', { fatal: true }).decode(
               Buffer.concat(chunks)
             )
           ) as unknown;
+          if (!response.ok) {
+            const data = record(value);
+            if (
+              Object.keys(data).length !== 1 ||
+              !Array.isArray(data.errors) ||
+              data.errors.length !== 0
+            )
+              throw new ToolipError('Invalid empty list response.');
+            return { data: { keys: [] } };
+          }
+          return value;
         } catch {
           throw new ToolipError(
             'Provider response was invalid, cancelled or over budget.',

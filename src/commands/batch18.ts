@@ -33,7 +33,7 @@ export function registerBatch18Commands(program: Command): void {
       .requiredOption('--project-root <path>', 'Explicit project scope.')
       .option(
         '--local-model <name>',
-        'Optional operator-run local Ollama model.'
+        'Optional operator-run network-isolated Ollama model (cloud disabled; TOOLIP_LOCAL_MODEL_NETWORK_ISOLATED=1).'
       )
       .option(
         '--allow-local-model',
@@ -181,10 +181,18 @@ export function registerBatch18Commands(program: Command): void {
             })
           : undefined;
         const result = await enrichAdvisories(ids, { ...opts, cache });
-        if (refreshing) await cache?.flush();
+        let snapshotWriteFailed = false;
+        if (refreshing) {
+          try {
+            await cache?.flush();
+          } catch {
+            snapshotWriteFailed = true;
+          }
+        }
         console.log(
           serializeJsonOutputBounded({
             ...result,
+            ...(snapshotWriteFailed ? { snapshotWriteFailed: true } : {}),
             ...(localIdentity
               ? {
                   packageMatches: result.advisories.map((item) => ({
@@ -195,7 +203,12 @@ export function registerBatch18Commands(program: Command): void {
               : {})
           })
         );
-        if (result.state !== 'complete') process.exitCode = 3;
+        if (
+          result.state !== 'complete' ||
+          snapshotWriteFailed ||
+          result.snapshotWriteFailed
+        )
+          process.exitCode = 3;
       }
     );
 
@@ -302,9 +315,10 @@ export function registerBatch18Commands(program: Command): void {
           throw new ToolipError('Secret input exceeded its byte budget.');
         chunks.push(bytes);
       }
-      const value = new TextDecoder('utf-8', { fatal: true }).decode(
-        Buffer.concat(chunks)
-      );
+      const value = new TextDecoder('utf-8', {
+        fatal: true,
+        ignoreBOM: true
+      }).decode(Buffer.concat(chunks));
       console.log(
         serializeJsonOutputBounded(
           await mutateExternalSecret(
@@ -386,7 +400,7 @@ export function registerBatch18Commands(program: Command): void {
             {
               feature: 'explain and suggest-fix',
               destination: '127.0.0.1:11434',
-              data: 'controlled severity/category/intent; optionally one explicitly authorized local source line; explicit project and local-model consent required'
+              data: 'controlled severity/category/intent; optionally one explicitly authorized local source line; explicit project and local-model consent; operator-verified network-isolated daemon with cloud disabled required'
             },
             {
               feature: 'external-vault',

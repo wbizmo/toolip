@@ -70,6 +70,16 @@ export function registerDependencyConfusionCommand(program: Command): void {
           console.log(finding.message);
           console.log('');
         }
+        for (const warning of result.warnings ?? []) {
+          if (warning === 'private-name-lookup-consent-required')
+            console.log(
+              'Lookup withheld: --allow-private-name-lookup authorizes disclosure of internal-looking names.'
+            );
+          else if (warning === 'private-name-lookup-offline')
+            console.log(
+              'Lookup withheld: offline mode takes precedence over consent.'
+            );
+        }
         finishAnalysis({ assessment, findings: result.findings });
       }
     );

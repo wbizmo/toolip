@@ -505,6 +505,12 @@ export class AdvisorySnapshotCache implements AnalyzerCache {
             .toString()
         : undefined);
     this.trustedKeyId = options.trustedKeyId ?? options.signingKeyId;
+    if (
+      options.signingPrivateKeyPem &&
+      options.trustedKeyId &&
+      options.signingKeyId !== options.trustedKeyId
+    )
+      throw new Error('Advisory signing and trusted key IDs must match.');
     if (options.signingPrivateKeyPem) {
       try {
         this.signingKey = createPrivateKey(options.signingPrivateKeyPem);

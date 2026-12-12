@@ -289,6 +289,10 @@ export async function buildSecurityScorecard(
             options: {
               offline: options.offline ?? false,
               advisoryEnrichment: options.advisoryEnrichment === true,
+              analysisDeadlineAt: Math.min(
+                Date.now() + analysisTimeoutMs,
+                budget.deadlineAt
+              ),
               allowGoToolExecution: options.allowGoToolExecution === true,
               pythonTarget: options.pythonTarget,
               goTarget: options.goTarget,

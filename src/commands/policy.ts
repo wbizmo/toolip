@@ -402,6 +402,7 @@ function registerEvaluation(command: Command, explain: boolean): void {
             command: 'policy check',
             root,
             findings: scan.findings,
+            advisoryEnrichment: scan.advisoryEnrichment,
             analysis: {
               state: scan.analysis.state,
               reasons: scan.analysis.reasons,
@@ -453,6 +454,9 @@ function registerEvaluation(command: Command, explain: boolean): void {
             reasons: scan.analysis.reasons
           },
           reasons: evaluation.reasons,
+          ...(scan.advisoryEnrichment
+            ? { advisoryEnrichment: sanitizeOutput(scan.advisoryEnrichment) }
+            : {}),
           findings: sanitizeOutput(
             (explain ? scan.findings : evaluation.findings).map((finding) => ({
               id: finding.id,
@@ -461,7 +465,12 @@ function registerEvaluation(command: Command, explain: boolean): void {
               severity: finding.severity,
               confidence: finding.confidence,
               message: finding.message,
-              location: finding.location
+              location: finding.location,
+              ...(typeof finding.metadata?.advisoryEnrichmentId === 'string'
+                ? {
+                    advisoryEnrichmentId: finding.metadata.advisoryEnrichmentId
+                  }
+                : {})
             }))
           )
         };

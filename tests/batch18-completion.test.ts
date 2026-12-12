@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { generateKeyPairSync } from 'node:crypto';
+import { mkdtemp, rm, mkdir, writeFile } from 'node:fs/promises';
+import { generateKeyPairSync, createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { advise, loadPatchContext } from '../src/assistant/advice.js';
@@ -147,9 +147,9 @@ describe('Batch 18 completion boundaries', () => {
       credential: 'fixture-credential'
     };
     const fetcher = vi.fn<typeof fetch>(async (_url, init) =>
-      init?.method === 'POST'
+      init?.method === 'PATCH'
         ? Response.json({ data: { version: 3 } })
-        : Response.json({ data: { keys: ['key'] } })
+        : Response.json({ data: { keys: ['key', 'folder/'] } })
     );
     expect(
       await listExternalSecrets(config, scope, scope, {
@@ -170,6 +170,19 @@ describe('Batch 18 completion boundaries', () => {
     expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toMatchObject({
       options: { cas: 2 }
     });
+    expect(fetcher.mock.calls[1]?.[1]?.headers).toMatchObject({
+      'content-type': 'application/merge-patch+json'
+    });
+    await expect(
+      mutateExternalSecret(
+        config,
+        scope,
+        scope,
+        'key',
+        { operation: 'set', value: 'test', cas: 0 },
+        { consent: true, fetchImplementation: fetcher }
+      )
+    ).rejects.toThrow();
     expect(providerCapabilities('1password').set).toBe(false);
     expect(providerCapabilities('vault').rotate).toBe(false);
     await expect(
@@ -262,13 +275,24 @@ describe('Batch 18 completion boundaries', () => {
     ).toBe('unknown');
   });
   it('rejects an out-of-project patch location before reading it', async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'toolip-patch-'));
+    const parent = await mkdtemp(path.join(os.tmpdir(), 'toolip-patch-'));
     try {
-      await expect(
-        loadPatchContext(root, '../outside.ts', 1)
-      ).rejects.toThrow();
+      const root = path.join(parent, 'project');
+      await mkdir(root);
+      await writeFile(path.join(parent, 'outside.ts'), 'outside');
+      const bytes = Buffer.from('\uFEFFx\n');
+      await writeFile(path.join(root, 'inside.ts'), bytes);
+      await expect(loadPatchContext(root, '../outside.ts', 1)).rejects.toThrow(
+        'not an eligible project file'
+      );
+      expect((await loadPatchContext(root, 'inside.ts', 1)).sha256).toBe(
+        createHash('sha256').update(bytes).digest('hex')
+      );
+      await expect(loadPatchContext(root, 'inside.ts', 2)).rejects.toThrow(
+        'Patch line is missing'
+      );
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await rm(parent, { recursive: true, force: true });
     }
   });
   it('retries transient read errors only and does not retry writes', async () => {

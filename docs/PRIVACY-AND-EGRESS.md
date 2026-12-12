@@ -22,3 +22,5 @@ Toolip performs local analysis. Optional provider and integration commands can s
 No telemetry or automatic cloud account is needed. Public npm origin and scope consent checks apply to existing provider paths. Do not place secrets in CLI arguments or enable optional provider operations from untrusted project configuration. Use `--fail-on-incomplete` where CI must reject a partial scan, and inspect structured coverage even when a command's exit policy does not fail on partial results.
 
 The managed GitHub App is a separate execution environment under Batch 20. Its transfer, isolation and retention gates are not covered here. Qualification of all distribution-channel, proxy/DNS, subprocess and OS variants remains required before an unconditional offline assurance.
+
+Optional Ollama use requires an operator-verified network-isolated daemon with cloud disabled (`TOOLIP_LOCAL_MODEL_NETWORK_ISOLATED=1`). Toolip uses a direct loopback HTTP agent, not the environment proxy dispatcher. The attestation does not itself configure or prove daemon isolation.

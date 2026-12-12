@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import type { AdvisorySnapshotCache } from './snapshot-cache.js';
 import { optionalJson, record } from '../../core/optional-http.js';
 import { ToolipError } from '../../errors/toolip-error.js';
@@ -159,6 +160,8 @@ export async function enrichAdvisories(
     ? AbortSignal.any([options.signal, deadline])
     : deadline;
   const output: Array<{ id: string; sources: SourceResult[] }> = [];
+  let snapshotWriteFailed = false;
+  let lastNvdRequest = 0;
   for (const id of [...new Set(ids)]) {
     signal.throwIfAborted();
     const sources: SourceResult[] = [];
@@ -210,12 +213,17 @@ export async function enrichAdvisories(
           url.searchParams.set('cve_id', id);
           url.searchParams.set('per_page', '30');
         }
+        if (source === 'NVD') {
+          const wait = 6100 - (Date.now() - lastNvdRequest);
+          if (wait > 0) await delay(wait, undefined, { signal });
+          lastNvdRequest = Date.now();
+        }
         const data = await optionalJson(url, {
           allowed: true,
           signal,
           fetchImplementation: options.fetchImplementation,
           maxBytes: 2 * 1024 * 1024,
-          retryRead: true,
+          retryRead: source !== 'NVD',
           headers: { accept: 'application/json', 'user-agent': 'toolip' }
         });
         if (source === 'NVD')
@@ -240,11 +248,16 @@ export async function enrichAdvisories(
         if (latest?.source === source) {
           latest.origin = 'live';
           latest.fetchedAt = new Date().toISOString();
-          if (latest.status === 'available' && options.cache)
-            await options.cache.set(
-              cacheKey,
-              JSON.parse(JSON.stringify(latest))
-            );
+          if (latest.status === 'available' && options.cache) {
+            try {
+              await options.cache.set(
+                cacheKey,
+                JSON.parse(JSON.stringify(latest))
+              );
+            } catch {
+              snapshotWriteFailed = true;
+            }
+          }
         }
       } catch {
         signal.throwIfAborted();
@@ -265,7 +278,8 @@ export async function enrichAdvisories(
     )
       ? 'complete'
       : 'incomplete',
-    advisories: output
+    advisories: output,
+    ...(snapshotWriteFailed ? { snapshotWriteFailed: true } : {})
   };
 }
 

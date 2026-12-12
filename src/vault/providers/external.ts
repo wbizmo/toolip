@@ -85,6 +85,8 @@ function awsRequest(
 ) {
   if (
     !/^[a-z]{2}-[a-z]+-[0-9]$/u.test(config.region) ||
+    config.region.startsWith('cn-') ||
+    config.region.startsWith('us-iso') ||
     !/^[0-9]{12}$/u.test(config.account) ||
     !/^[A-Z0-9]{16,128}$/u.test(config.accessKey)
   )
@@ -160,13 +162,18 @@ async function audited<T>(
   run: () => Promise<T>
 ): Promise<T> {
   let result: T;
-  const event = (outcome: VaultAuditEvent['outcome']) =>
-    options.audit?.({
-      provider: config.provider,
-      operation,
-      outcome,
-      at: new Date().toISOString()
-    });
+  const event = (outcome: VaultAuditEvent['outcome']) => {
+    try {
+      options.audit?.({
+        provider: config.provider,
+        operation,
+        outcome,
+        at: new Date().toISOString()
+      });
+    } catch {
+      /* Audit sink failure cannot change an acknowledged provider outcome. */
+    }
+  };
   try {
     options.signal?.throwIfAborted();
     if (
@@ -278,6 +285,10 @@ async function readExternalSecret(
       );
       if (
         result.id !== key ||
+        typeof result.title !== 'string' ||
+        !result.title.startsWith(
+          scope.project + '/' + scope.environment + '/'
+        ) ||
         record(result.vault).id !== vaultId ||
         !Array.isArray(result.fields) ||
         result.fields.length > 256
@@ -382,12 +393,15 @@ export async function listExternalSecrets(
       const response = record(
         await optionalJson(url, {
           ...common,
-          headers: { 'x-vault-token': credential(config.credential) }
+          headers: { 'x-vault-token': credential(config.credential) },
+          acceptEmptyList404: true
         })
       );
       const keys = record(response.data).keys;
       if (!Array.isArray(keys)) throw invalid();
-      names = keys;
+      names = keys.filter(
+        (key: unknown) => !(typeof key === 'string' && key.endsWith('/'))
+      );
     } else if (config.provider === '1password') {
       const vaultId = slug(config.vaultId);
       const response = await optionalJson(
@@ -398,11 +412,17 @@ export async function listExternalSecrets(
         }
       );
       if (!Array.isArray(response) || response.length > 512) throw invalid();
-      names = response.map((raw) => {
-        const item = record(raw);
-        if (record(item.vault).id !== vaultId) throw invalid();
-        return item.id;
-      });
+      names = response
+        .map((raw) => {
+          const item = record(raw);
+          if (record(item.vault).id !== vaultId) throw invalid();
+          return item;
+        })
+        .filter(
+          (item) =>
+            typeof item.title === 'string' && item.title.startsWith(prefix)
+        )
+        .map((item) => item.id);
     } else throw invalid();
     if (names.length > 512) throw invalid();
     return [
@@ -429,6 +449,13 @@ export async function mutateExternalSecret(
     | { operation: 'rotate'; requestId?: string },
   options: VaultOptions
 ): Promise<{ state: 'updated' | 'rotation-requested' }> {
+  if (
+    input.operation === 'set' &&
+    Buffer.byteLength(JSON.stringify(input.value)) > 250 * 1024
+  )
+    throw new ToolipError(
+      'Encoded secret exceeds request budget; no request was sent.'
+    );
   return audited(config, input.operation, options, async () => {
     const scopedName = scopedPrefix(scope, authorized) + slug(name);
     const common = {
@@ -447,7 +474,7 @@ export async function mutateExternalSecret(
       if (
         !Number.isSafeInteger(input.cas) ||
         input.cas === undefined ||
-        input.cas < 0 ||
+        input.cas < 1 ||
         input.cas >= Number.MAX_SAFE_INTEGER
       )
         throw invalid();
@@ -459,9 +486,10 @@ export async function mutateExternalSecret(
           ),
           {
             ...common,
+            method: 'PATCH',
             headers: {
               'x-vault-token': credential(config.credential),
-              'content-type': 'application/json'
+              'content-type': 'application/merge-patch+json'
             },
             body: JSON.stringify({
               options: { cas: input.cas },
