@@ -1,6 +1,7 @@
 import ts from 'typescript';
 import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
+import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import type { Finding } from '../../contracts/finding.js';
 import { astSecurityRules, type AstSecurityRule } from './rules.js';
@@ -3338,6 +3339,86 @@ function containsProjectWideModuleDeclaration(
     for (const child of node.getChildren(sourceFile)) pending.push(child);
   }
   return false;
+}
+
+/**
+ * Prove that every input is an independent external module before dividing a
+ * large snapshot. Never cut import-connected or global symbol environments.
+ * The bounded proof cache stores only parser classifications, not findings.
+ */
+export async function partitionIndependentAstInputs(
+  inputs: readonly AstProjectInput[],
+  batchSize = 50_000,
+  options: { signal?: AbortSignal; deadline?: number } = {}
+): Promise<AstProjectInput[][] | undefined> {
+  if (
+    !Number.isSafeInteger(batchSize) ||
+    batchSize < 1 ||
+    batchSize > 50_000 ||
+    inputs.length > 2_000_000
+  )
+    throw new RangeError('AST independent partition input budget exceeded');
+  const paths = new Set<string>();
+  const absolutePaths = new Set<string>();
+  const classifications = new Map<string, boolean>();
+  let totalBytes = 0;
+  for (const [index, input] of inputs.entries()) {
+    if (index % 1024 === 0) {
+      if (options.signal?.aborted)
+        throw Object.assign(new Error('AST partition cancelled'), {
+          name: 'AbortError'
+        });
+      if (options.deadline !== undefined && Date.now() >= options.deadline)
+        throw Object.assign(new Error('AST partition timed out'), {
+          name: 'TimeoutError'
+        });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    totalBytes += Buffer.byteLength(input.content);
+    if (totalBytes > MAX_COMPONENT_PLANNING_BYTES)
+      throw new Error('AST independent partition input budget exceeded');
+    const absolute = canonicalPath(input.absolutePath);
+    if (
+      paths.has(input.filePath) ||
+      absolutePaths.has(absolute) ||
+      /(?:^|[\\/])node_modules(?:[\\/]|$)/u.test(absolute) ||
+      /[\\/]node:/u.test(absolute) ||
+      /\.d\.(?:ts|mts|cts)$/u.test(input.absolutePath)
+    )
+      return undefined;
+    paths.add(input.filePath);
+    absolutePaths.add(absolute);
+    const key =
+      input.content.length <= 4096
+        ? `${path.extname(input.absolutePath)}\0${input.content}`
+        : undefined;
+    let independent = key === undefined ? undefined : classifications.get(key);
+    if (independent === undefined) {
+      const source = ts.createSourceFile(
+        input.absolutePath,
+        input.content,
+        ts.ScriptTarget.Latest,
+        true,
+        scriptKind(input.absolutePath)
+      );
+      independent =
+        ts.isExternalModule(source) &&
+        !containsProjectWideModuleDeclaration(source) &&
+        source.referencedFiles.length === 0 &&
+        source.typeReferenceDirectives.length === 0 &&
+        source.libReferenceDirectives.length === 0 &&
+        localModuleSpecifiers(source).every(
+          (specifier) => specifier.startsWith('node:') && isBuiltin(specifier)
+        );
+      if (key !== undefined && classifications.size < 256)
+        classifications.set(key, independent);
+    }
+    if (!independent) return undefined;
+  }
+  const batches: AstProjectInput[][] = [];
+  for (let offset = 0; offset < inputs.length; offset += batchSize)
+    batches.push(inputs.slice(offset, offset + batchSize));
+  return batches;
 }
 
 function localModuleSpecifiers(sourceFile: ts.SourceFile): string[] {
