@@ -25,7 +25,10 @@ import {
   parseCargoArtifactPolicy
 } from './stage-a-canonical-json.mjs';
 import { parseDocument } from '../vendor/stage-a-yaml-parser.mjs';
-import { trustedScannerDigest } from './stage-a-scanner-digest.mjs';
+import {
+  SCANNER_DIGEST_FILES,
+  trustedScannerDigest
+} from './stage-a-scanner-digest.mjs';
 import {
   parseStageAReviewedDependencyPolicy,
   applyStageAReviewedDependencyPolicy
@@ -6658,8 +6661,68 @@ export function scanText(name, text, incompleteReasons = []) {
   return [...new Set(findings)];
 }
 
-function inspectChangedWorkflowTrust(name, text) {
-  const trustedRootChanged = TRUSTED_WORKFLOW_PATHS.has(name);
+// A candidate may change only the three identical digest literals in the
+// protected workflow. Verify the new value from immutable Git object bytes;
+// never import or execute candidate modules to calculate it.
+export function isDigestOnlyStageAUpdate(before, after, expectedDigest) {
+  if (
+    typeof before !== 'string' ||
+    typeof after !== 'string' ||
+    !/^[a-f0-9]{64}$/u.test(expectedDigest ?? '')
+  )
+    return false;
+  const pattern = /^(\s*TOOLIP_STAGE_A_SHA256: )[a-f0-9]{64}$/gmu;
+  const oldPins = [...before.matchAll(pattern)].map((match) => match[0].slice(-64));
+  const newPins = [...after.matchAll(pattern)].map((match) => match[0].slice(-64));
+  return (
+    oldPins.length === 3 &&
+    newPins.length === 3 &&
+    new Set(oldPins).size === 1 &&
+    newPins.every((pin) => pin === expectedDigest) &&
+    before.replace(pattern, '$1<digest>') === after.replace(pattern, '$1<digest>')
+  );
+}
+
+function scannerDigestFromGitTree(tree, contentByOid) {
+  const fixed = new Set(SCANNER_DIGEST_FILES);
+  if (
+    tree.links.some(
+      (link) =>
+        fixed.has(link.path) ||
+        link.path === 'src' ||
+        link.path.startsWith('src/')
+    )
+  )
+    return undefined;
+  const files = tree.blobs
+    .filter(
+      (blob) =>
+        fixed.has(blob.path) ||
+        (blob.path.startsWith('src/') && blob.path.endsWith('.ts'))
+    )
+    .sort((left, right) =>
+      left.path < right.path ? -1 : left.path > right.path ? 1 : 0
+    );
+  if (files.filter((blob) => fixed.has(blob.path)).length !== fixed.size)
+    return undefined;
+  const digest = createHash('sha256').update('toolip-stage-a-scanner-v3\0');
+  for (const blob of files) {
+    const bytes = contentByOid.get(blob.oid);
+    if (!bytes || bytes.length > MAX_FILE_BYTES) return undefined;
+    digest
+      .update(blob.path)
+      .update('\0')
+      .update(String(bytes.length))
+      .update('\0')
+      .update(bytes);
+  }
+  return digest.digest('hex');
+}
+
+function inspectChangedWorkflowTrust(name, text, verifiedDigestUpdate = false) {
+  const trustedRootChanged =
+    TRUSTED_WORKFLOW_PATHS.has(name) &&
+    !(name === '.github/workflows/stage-a.yml' && verifiedDigestUpdate);
   const isWorkflow = /(?:^|\/)\.github\/workflows\/[^/]+\.ya?ml$/iu.test(name);
   if (trustedRootChanged && !isWorkflow)
     return {
@@ -6706,8 +6769,7 @@ function inspectChangedWorkflowTrust(name, text) {
     const indentation = header[1]?.length ?? 0;
     const inline = (header[2] ?? '').replace(/\s+#.*$/u, '').trim();
     if (/^(?:write-all|\{.*\bwrite\b.*\})$/iu.test(inline)) {
-      if (!reviewedManualRelease)
-        incompleteReasons.push('workflow-permission-expansion-review');
+      incompleteReasons.push('workflow-permission-expansion-review');
       continue;
     }
     for (let child = index + 1; child < lines.length; child++) {
@@ -6717,7 +6779,7 @@ function inspectChangedWorkflowTrust(name, text) {
       if (childIndentation <= indentation) break;
       if (/^\s*[\w-]+\s*:\s*write\s*(?:#.*)?$/iu.test(childLine)) {
         if (!reviewedManualRelease)
-        incompleteReasons.push('workflow-permission-expansion-review');
+          incompleteReasons.push('workflow-permission-expansion-review');
         break;
       }
     }
@@ -6899,7 +6961,19 @@ export function scanGitTree(
     texts.set(blob.path, text);
     findings.push(...scanText(blob.path, text, incompleteReasons));
     if (changedSet.has(blob.path)) {
-      const workflow = inspectChangedWorkflowTrust(blob.path, text);
+      const verifiedDigestUpdate =
+        blob.path === '.github/workflows/stage-a.yml' &&
+        baseSha !== undefined &&
+        isDigestOnlyStageAUpdate(
+          readCommitBlob(repo, baseSha, blob.path),
+          text,
+          scannerDigestFromGitTree(tree, contentByOid)
+        );
+      const workflow = inspectChangedWorkflowTrust(
+        blob.path,
+        text,
+        verifiedDigestUpdate
+      );
       findings.push(...workflow.findings);
       workflowReviewReasons.push(...workflow.incompleteReasons);
     }

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  isDigestOnlyStageAUpdate,
   isVersionOnlyJetBrainsReleaseInput,
   scanText,
   workflowRunCommands
@@ -160,4 +161,27 @@ describe('reviewed manual release workflow identities', () => {
       expect(copied).toContain('unverified-npm-resolution:.github/workflows/copied.yml');
     }
   );
+});
+
+describe('protected scanner digest-only transition', () => {
+  const original = readFileSync('.github/workflows/stage-a.yml', 'utf8');
+  const next = 'f'.repeat(64);
+  const updated = original.replace(/(TOOLIP_STAGE_A_SHA256: )[a-f0-9]{64}/gu, '$1' + next);
+
+  it('recognizes only three exact verified digest replacements', () => {
+    expect(isDigestOnlyStageAUpdate(original, updated, next)).toBe(true);
+  });
+
+  it.each([
+    updated.replace('contents: read', 'contents: write'),
+    updated.replace('check-latest: false', 'check-latest: true'),
+    updated.replace(next, 'e'.repeat(64)),
+    updated + '\n# changed workflow'
+  ])('rejects unreviewed workflow changes and mismatched pins', (candidate) => {
+    expect(isDigestOnlyStageAUpdate(original, candidate, next)).toBe(false);
+  });
+
+  it('rejects a pin that differs from the independently computed identity', () => {
+    expect(isDigestOnlyStageAUpdate(original, updated, 'e'.repeat(64))).toBe(false);
+  });
 });
