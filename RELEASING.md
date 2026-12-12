@@ -77,7 +77,7 @@ Normal CI (`.github/workflows/ci.yml`, cross-platform build/test/coverage and pa
 
 ## Manual GitHub release
 
-`.github/workflows/github-release.yml` has **only** the `workflow_dispatch` trigger and accepts an exact version plus the confirmation `release toolip`. It must run on `main`, verify matching `package.json`, changelog and release notes, and pass `npm run release:check` before creating the tag and GitHub release. Do not dispatch before every v3.2.1 batch is approved and merged.
+`.github/workflows/github-release.yml` has **only** the `workflow_dispatch` trigger and accepts an exact version plus the confirmation `release toolip`. It must run on `main`, verify matching `package.json`, changelog and release notes, and pass `npm run release:check` before creating the tag and GitHub release. Dispatch after the pre-release batches through 19 are approved and merged. The managed GitHub App in Batch 20 is a separate post-release initiative.
 
 ## Manual npm publication
 
@@ -87,7 +87,7 @@ Normal CI (`.github/workflows/ci.yml`, cross-platform build/test/coverage and pa
 
 ## Final release sequence
 
-1. Complete, review and merge all 20 PR batches with clean quality/security and Node/OS verification. Update master epic #88, and confirm every original implementation issue is closed.
+1. Complete, review and merge all applicable pre-release batches (00–19 and 18A) with clean quality/security and Node/OS verification. Update master epic #88, and confirm every original implementation issue is closed.
 2. In the final release PR, set version to `3.2.1` in `package.json`, synchronize `package-lock.json`, update README and living docs, create the changelog entry and `RELEASE_NOTES_v3.2.1.md`.
 3. Validate advisories, the benchmark/fuzzing budgets, packed tarball installation, CLI smoke tests, signatures/provenance, cross-platform CI and `npm run release:check`.
 4. Obtain explicit owner approval for public release.
