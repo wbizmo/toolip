@@ -6,7 +6,9 @@ import { pathToFileURL } from 'node:url';
 export async function readAttestationScannerDigest(file) {
   const handle = await open(
     file,
-    constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
+    constants.O_RDONLY |
+      (constants.O_NOFOLLOW ?? 0) |
+      (constants.O_NONBLOCK ?? 0)
   );
   try {
     const before = await handle.stat();
