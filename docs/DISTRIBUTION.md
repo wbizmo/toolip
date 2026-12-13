@@ -1,14 +1,6 @@
 # Install Toolip
 
-This guide targets v3.2.1. Until publication, install the current stable release:
-
-```sh
-npm install -g toolip@2.2.1
-```
-
-For project-local installation of the current release, use `npm install --save-dev --save-exact toolip@2.2.1`. See the [v2.2.1 documentation](https://github.com/wbizmo/toolip/tree/v2.2.1).
-
-The version-pinned commands below apply once v3.2.1 is published.
+Toolip v3.2.1 is published on [npm](https://www.npmjs.com/package/toolip/v/3.2.1), [GitHub Releases](https://github.com/wbizmo/toolip/releases/tag/v3.2.1), the [Homebrew tap](https://github.com/wbizmo/homebrew-tap) and GHCR.
 
 ## npm
 
@@ -55,14 +47,14 @@ exact version and review the lockfile. Remove it with `npm uninstall toolip`.
 
 ## Portable packages and other channels
 
-Use the [GitHub releases page](https://github.com/wbizmo/toolip/releases) for published archives. Each channel is activated only after its own verification.
+Use the [GitHub releases page](https://github.com/wbizmo/toolip/releases) for published archives. The v3.2.1 portable installers passed native qualification on all five supported platforms.
 
 - [Portable archives and verified Unix/Windows installers](STANDALONE-BINARIES.md): install into a new versioned directory; remove the old directory after verification.
 - [Homebrew](HOMEBREW.md): install, upgrade and uninstall the published formula.
-- [OCI containers](OCI-DISTRIBUTION.md): build from authenticated bundles, run by digest and remove old images.
+- [OCI containers](OCI-DISTRIBUTION.md): pull the qualified GHCR image, run by digest and remove old images.
 - [Toolip Security Policy](GITHUB-ACTION.md): the GitHub Action. Upgrade by reviewing a new immutable revision; remove the workflow step to disable.
 - [Toolip Security](GITHUB-APP.md): the existing GitHub App and hosted runtime, with self-hosted operation also available. Update the verified engine/runtime; opt out or uninstall to stop scans. Public Marketplace onboarding is a separate qualification.
-- [VS Code](../integrations/vscode/README.md) and [JetBrains](../integrations/jetbrains/README.md): install a verified extension/plugin archive, upgrade using a newer verified archive, or uninstall through the IDE.
+- [VS Code](../integrations/vscode/README.md) and [JetBrains](../integrations/jetbrains/README.md): source integrations; no editor marketplace publication is announced.
 - [MCP](MCP.md): configure the local stdio command using the verified CLI; upgrade the CLI and restart the client, or remove the client configuration.
 
 See [release validation](RELEASE-VALIDATION.md) and [Marketplace publication](MARKETPLACE.md).
