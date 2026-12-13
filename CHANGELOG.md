@@ -6,7 +6,7 @@ The format follows Keep a Changelog principles, and Toolip uses semantic version
 
 ## Unreleased
 
-No additional changes recorded.
+- Restore bounded, fixed-origin npm registry metadata retrieval and exact package/version identity validation; retain shared scan cancellation and retry budgets.
 
 ## 3.2.1 - 2026-12-12
 

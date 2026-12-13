@@ -4,7 +4,6 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import pacote from 'pacote';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildSecurityScorecard } from '../../src/application/security-scorecard.js';
 import { fetchPackageManifest } from '../../src/core/npm-registry.js';
@@ -286,74 +285,76 @@ describe('scan budget and bounded retries (issue #48)', () => {
 });
 
 describe('registry manifest fetching under a budget (issue #48)', () => {
-  let manifest: ReturnType<typeof vi.spyOn<typeof pacote, 'manifest'>>;
+  let registry: ReturnType<typeof vi.spyOn<typeof globalThis, 'fetch'>>;
+  const packument = (name: string) => new Response(JSON.stringify({
+    name, 'dist-tags': { latest: '1.0.0' },
+    versions: { '1.0.0': { name, version: '1.0.0' } },
+    time: { '1.0.0': '2026-01-01T00:00:00Z' }
+  }));
 
   beforeEach(() => {
-    // Default to a loud failure so no test can silently reach the real registry.
-    manifest = vi
-      .spyOn(pacote, 'manifest')
-      .mockRejectedValue(
-        new Error('unexpected real registry call in a unit test')
-      );
+    registry = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected real registry call in a unit test'));
   });
 
-  it('passes the signal, a per-request timeout and zero library retries to pacote', async () => {
-    manifest.mockResolvedValueOnce({ name: 'left', version: '1.0.0' });
-    const b = budget({ requestTimeoutMs: 1234 });
+  it('uses only the fixed public registry, disables redirects and passes the deadline signal', async () => {
+    registry.mockResolvedValueOnce(packument('@scope/left'));
+    await expect(fetchPackageManifest('@scope/left', budget({ requestTimeoutMs: 1234 }))).resolves.toMatchObject({
+      name: '@scope/left', version: '1.0.0', time: { '1.0.0': '2026-01-01T00:00:00Z' }
+    });
+    expect(registry).toHaveBeenCalledWith('https://registry.npmjs.org/%40scope%2Fleft',
+      expect.objectContaining({ redirect: 'error', signal: expect.any(AbortSignal) }));
+  });
 
-    await expect(fetchPackageManifest('left', b)).resolves.toMatchObject({
-      name: 'left'
+  it.each(['file:../fixture', 'https://example.invalid/pkg.tgz', 'foo@2', '../foo', '@scope/..'])(
+    'rejects non-package identities before dispatch (%s)', async (name) => {
+      await expect(fetchPackageManifest(name)).rejects.toMatchObject({ kind: 'failed' });
+      expect(registry).not.toHaveBeenCalled();
     });
 
-    const options = manifest.mock.calls.at(-1)?.[1];
-    expect(options).toMatchObject({ timeout: 1234, fetchRetries: 0 });
-    expect(options?.signal).toBeInstanceOf(AbortSignal);
+  it('rejects mismatched response identity and version', async () => {
+    registry.mockResolvedValueOnce(packument('other'));
+    await expect(fetchPackageManifest('x', budget())).rejects.toMatchObject({ kind: 'failed' });
+    registry.mockResolvedValueOnce(new Response(JSON.stringify({
+      name: 'x', 'dist-tags': { latest: '1.0.0' }, versions: { '1.0.0': { name: 'x', version: '2.0.0' } }
+    })));
+    await expect(fetchPackageManifest('x', budget())).rejects.toMatchObject({ kind: 'failed' });
   });
 
   it('a hanging mocked registry yields a bounded timed_out result', async () => {
-    manifest.mockImplementation(() => new Promise(() => undefined));
+    registry.mockImplementation(() => new Promise(() => undefined));
     const startedAt = performance.now();
-
-    const failure = await fetchPackageManifest(
-      'hang',
-      budget({ requestTimeoutMs: 50 })
-    ).catch((e) => e);
-
+    const failure = await fetchPackageManifest('hang', budget({ requestTimeoutMs: 50 })).catch((e) => e);
     expect(failure).toBeInstanceOf(ProviderError);
     expect(failure.kind).toBe('timed_out');
     expect(performance.now() - startedAt).toBeLessThan(3_000);
   });
 
-  it.each([
-    ['empty object', {}],
-    ['null', null],
-    ['truncated manifest without a version', { name: 'x' }],
-    ['non-object', 'oops']
-  ])('fails closed on a malformed response (%s)', async (_label, response) => {
-    manifest.mockResolvedValueOnce(response as never);
-    const failure = await fetchPackageManifest('x', budget()).catch((e) => e);
-    expect(failure).toBeInstanceOf(ProviderError);
-    expect(failure.kind).toBe('failed');
+  it.each([['empty object', {}], ['null', null], ['truncated manifest without a version', { name: 'x' }], ['non-object', 'oops']])(
+    'fails closed on a malformed response (%s)', async (_label, response) => {
+      registry.mockResolvedValueOnce(new Response(JSON.stringify(response)));
+      await expect(fetchPackageManifest('x', budget())).rejects.toMatchObject({ kind: 'failed' });
+    });
+
+  it('fails closed without retry on malformed JSON', async () => {
+    registry.mockResolvedValueOnce(new Response('{'));
+    await expect(fetchPackageManifest('x', budget())).rejects.toMatchObject({ kind: 'failed' });
+    expect(registry).toHaveBeenCalledTimes(1);
   });
 
-  it('fails closed (no retry) on malformed JSON from the registry', async () => {
-    manifest.mockRejectedValue(new SyntaxError('Unexpected end of JSON input'));
-    const failure = await fetchPackageManifest('x', budget()).catch((e) => e);
-    expect(failure.kind).toBe('failed');
-    expect(manifest).toHaveBeenCalledTimes(1);
+  it('rejects declared and streamed oversized metadata', async () => {
+    registry.mockResolvedValueOnce(new Response('{}', { headers: { 'content-length': '99999999' } }));
+    await expect(fetchPackageManifest('x', budget())).rejects.toMatchObject({ kind: 'failed' });
+    registry.mockResolvedValueOnce(new Response(new Uint8Array(16 * 1024 * 1024 + 1)));
+    await expect(fetchPackageManifest('x', budget())).rejects.toMatchObject({ kind: 'failed' });
   });
 
   it('retries HTTP 429/503 from the registry a bounded number of times', async () => {
-    manifest.mockRejectedValue(httpError(503));
-    const failure = await fetchPackageManifest('flaky', budget()).catch(
-      (e) => e
-    );
+    registry.mockImplementation(async () => new Response('', { status: 503 }));
+    const failure = await fetchPackageManifest('flaky', budget()).catch((e) => e);
     expect(failure.kind).toBe('unavailable');
     expect(failure.message).toContain('attempts');
-    // Library retries are disabled, so every attempt here is one of ours; the
-    // default policy allows at most 3.
-    expect(manifest.mock.calls.length).toBeLessThanOrEqual(3);
-    expect(manifest.mock.calls.length).toBeGreaterThan(1);
+    expect(registry.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(registry.mock.calls.length).toBeGreaterThan(1);
   });
 });
 
@@ -370,7 +371,7 @@ describe('scanDependencies and the scorecard under a budget (issue #48)', () => 
 
   it('does not query manifest ranges as if they were installed identities', async () => {
     const root = project({ good: '1.0.0', slow: '1.0.0', broken: '1.0.0' });
-    const registry = vi.spyOn(pacote, 'manifest');
+    const registry = vi.spyOn(globalThis, 'fetch');
 
     const result = await scanDependencies(root, {
       budget: budget({ requestTimeoutMs: 60 })
@@ -395,7 +396,7 @@ describe('scanDependencies and the scorecard under a budget (issue #48)', () => 
       Array.from({ length: 12 }, (_, i) => [`pkg-${i}`, '1.0.0'])
     );
     const root = project(names);
-    const registry = vi.spyOn(pacote, 'manifest');
+    const registry = vi.spyOn(globalThis, 'fetch');
 
     const result = await scanDependencies(root, {
       budget: budget({ maxConcurrentRequests: 3 })
@@ -408,7 +409,7 @@ describe('scanDependencies and the scorecard under a budget (issue #48)', () => 
 
   it('the scorecard returns within its deadline, marks dependency health unmeasured and the run partial', async () => {
     const root = project({ slow: '1.0.0' });
-    vi.spyOn(pacote, 'manifest').mockImplementation(
+    vi.spyOn(globalThis, 'fetch').mockImplementation(
       () => new Promise(() => undefined)
     );
     const startedAt = performance.now();
