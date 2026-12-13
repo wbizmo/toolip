@@ -24,6 +24,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function validName(name: string): boolean {
   const segments = name.split('/');
+  const first = segments[0] ?? '';
+  const second = segments[1] ?? '';
   const validSegment = (segment: string): boolean =>
     /^[A-Za-z0-9._~-]+$/u.test(segment) &&
     segment !== '.' &&
@@ -31,11 +33,11 @@ function validName(name: string): boolean {
   return (
     name.length <= 214 &&
     (segments.length === 1
-      ? validSegment(segments[0]!)
+      ? validSegment(first)
       : segments.length === 2 &&
-        segments[0]!.startsWith('@') &&
-        validSegment(segments[0]!.slice(1)) &&
-        validSegment(segments[1]!))
+        first.startsWith('@') &&
+        validSegment(first.slice(1)) &&
+        validSegment(second))
   );
 }
 
@@ -106,6 +108,8 @@ export async function fetchPackageManifest(
 ): Promise<NpmPackageManifest> {
   if (!validName(packageName)) throw new ProviderError('failed', 'Unsupported npm package name.');
   const owned = budget ? undefined : createScanBudget({ totalMs: 20_000, requestTimeoutMs: 15_000 });
+  const activeBudget = budget ?? owned?.budget;
+  if (!activeBudget) throw new ProviderError('failed', 'Registry budget unavailable.');
   try {
     return await withBudget(async (signal) => {
       signal.throwIfAborted();
@@ -120,7 +124,7 @@ export async function fetchPackageManifest(
         throw Object.assign(new Error('Registry request failed.'), { code: 'FETCH_ERROR' });
       }
       return validate(packageName, await readPackument(response, signal));
-    }, budget ?? owned!.budget);
+    }, activeBudget);
   } finally {
     owned?.dispose();
   }
