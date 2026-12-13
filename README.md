@@ -29,7 +29,7 @@ Toolip is a local-first security scanner for source code, dependencies, secrets 
 
 ## Installation
 
-This guide covers Toolip v3.2.1. Until the release is published, install the current stable version with `npm install -g toolip@2.2.1` and use its [release documentation](https://github.com/wbizmo/toolip/tree/v2.2.1). The v3.2.1 commands below apply after publication.
+Toolip v3.2.1 is available on [npm](https://www.npmjs.com/package/toolip/v/3.2.1) and [GitHub Releases](https://github.com/wbizmo/toolip/releases/tag/v3.2.1).
 
 Install Toolip with npm on Node.js 22.24.0+ (22.x) or 24.24.0+ (24.x).
 
@@ -45,6 +45,21 @@ Or run Toolip without a global installation:
 npx toolip@3.2.1 scan --offline --fail-on-incomplete
 ```
 
+### Homebrew
+
+```sh
+brew install wbizmo/tap/toolip
+toolip self-test
+```
+
+### OCI container
+
+```sh
+docker pull ghcr.io/wbizmo/toolip:3.2.1
+```
+
+See the [OCI guide](docs/OCI-DISTRIBUTION.md) for the verified digest, registry access and offline scan command.
+
 ### Distribution channels
 
 - **Portable archives and installers:** [Linux, macOS and Windows](docs/STANDALONE-BINARIES.md).
@@ -53,6 +68,8 @@ npx toolip@3.2.1 scan --offline --fail-on-incomplete
 - **GitHub:** [Toolip Security App](docs/GITHUB-APP.md) and [Toolip Security Policy Action](docs/GITHUB-ACTION.md).
 - **Editors and agents:** [VS Code](integrations/vscode/README.md), [JetBrains](integrations/jetbrains/README.md) and [MCP](docs/MCP.md).
 - **Source:** [Build from source](docs/DISTRIBUTION.md#source-build).
+
+Editor integrations are available as source integrations; no VS Code or JetBrains marketplace release is announced here.
 
 See [installation and distribution](docs/DISTRIBUTION.md) for channel availability, upgrades and removal, and [runtime requirements](docs/RUNTIME-AND-DEPENDENCY-SECURITY.md).
 
@@ -100,7 +117,7 @@ ruleSets:
   - all
 ```
 
-Add a workflow using Toolip Security Policy after v3.2.1 is published. For pre-release integration, use the reviewed [immutable Action revision](docs/GITHUB-ACTION.md).
+Add a workflow using Toolip Security Policy. The v3.2.1 Action is available directly from its immutable release.
 
 ```yaml
 name: Security
