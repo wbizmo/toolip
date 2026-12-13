@@ -704,7 +704,7 @@ function verifiedChildProcessProfile(sourcePath, source, calls) {
       methods: ['spawnSync']
     },
     'tests/release-artifacts.test.mjs': {
-      blob: 'bf709ec5654a0c9b7c7acf731aff426563ab3e94',
+      blob: 'a04b498c4eeade3edea0317f8607ca92e8c6846d',
       methods: ['execFileSync', 'execFileSync', 'execFileSync']
     }
   };
@@ -1531,7 +1531,7 @@ function requiresUnverifiedNpmResolution(
 function hasVerifiedManualReleaseWorkflowProfile(sourcePath, source) {
   const reviewed = {
     '.github/workflows/github-release.yml':
-      '6ad0d8976be3d6ccad441c1b691633dd80dbe9fd',
+      'b3c4d9d4013a0c6c9174a8a16e408a8fe7d2e2e1',
     '.github/workflows/publish.yml': '9e53c12f7e25ca2d2bbae2987ef33fb377a8785e'
   };
   return (
