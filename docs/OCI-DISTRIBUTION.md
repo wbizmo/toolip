@@ -34,6 +34,15 @@ docker run --rm --network none --read-only --cap-drop ALL --security-opt=no-new-
 
 Provide a verified advisory snapshot when dependency advisory coverage is required offline. Upgrade by selecting a new verified digest and rerunning self-test; remove an unused old image with `docker image rm "$IMAGE"`. See [release validation](RELEASE-VALIDATION.md).
 
-## Local builds
+## Build a local OCI archive
 
 The release checkout includes [OCI build tooling](../integrations/distribution). Local builds are separate candidates and do not inherit the published image's qualification. The exact published build procedure is recorded in the [distribution qualification workflow](https://github.com/wbizmo/homebrew-tap/blob/5492477f8ba07df19bcdd4f8d736c29199911bb2/.github/workflows/qualify-distribution.yml).
+
+From the reviewed release checkout, supply the two independently authenticated archive digests, the exact source commit, and new absolute output paths under a private operator-owned directory. The scripts reject existing output paths and incompatible ELF architectures.
+
+```sh
+sh integrations/distribution/prepare-oci-context.sh 3.2.1 "$CONTEXT" amd64 "$AMD64_ARCHIVE" "$AMD64_SHA256" arm64 "$ARM64_ARCHIVE" "$ARM64_SHA256"
+sh integrations/distribution/build-oci.sh 3.2.1 "$SOURCE_SHA" "$CONTEXT" "$OCI_ARCHIVE"
+```
+
+Requires Python 3 and Docker Buildx with both platforms supported. The build creates a local OCI archive with SBOM and provenance; it does not push to a registry. Verify platform manifests, image contents, attestations and vulnerability scan results before promotion.
