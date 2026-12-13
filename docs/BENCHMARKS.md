@@ -4,10 +4,10 @@
 
 The released version's qualification campaign includes the following measured workloads. The figures retain the original candidate revisions, hardware and methodology documented below; they are not fresh measurements of every distribution artifact.
 
-| Workload | Cold p50 / p95 | Warm p50 / p95 | Incremental p50 / p95 | Peak sampled RSS (cold / warm / incremental) |
-| --- | ---: | ---: | ---: | ---: |
-| 100k source files | 40.071 / 40.856 s | 13.964 / 14.591 s | 26.122 / 26.651 s | 1109 / 1600 / 1641 MiB |
-| 250k source files | 115.342 / 117.609 s | 42.490 / 43.057 s | 63.647 / 67.184 s | 1745 / 2025 / 2612 MiB |
+| Workload          |      Cold p50 / p95 |    Warm p50 / p95 | Incremental p50 / p95 | Peak sampled RSS (cold / warm / incremental) |
+| ----------------- | ------------------: | ----------------: | --------------------: | -------------------------------------------: |
+| 100k source files |   40.071 / 40.856 s | 13.964 / 14.591 s |     26.122 / 26.651 s |                       1109 / 1600 / 1641 MiB |
+| 250k source files | 115.342 / 117.609 s | 42.490 / 43.057 s |     63.647 / 67.184 s |                       1745 / 2025 / 2612 MiB |
 
 Five trials per pass and source size, nearest-rank p95, Linux x64, Node 24.22.1. All 30 measurements reported complete coverage and detected the 100 planted AST findings. See the December 6 campaign below.
 

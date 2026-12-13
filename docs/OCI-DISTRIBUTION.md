@@ -16,7 +16,7 @@ docker pull "$IMAGE"
 docker run --rm --network none --read-only --cap-drop ALL --security-opt=no-new-privileges "$IMAGE" --version
 ```
 
-The [GHCR package listing](https://github.com/wbizmo/homebrew-tap/pkgs/container/toolip) is public and identifies the expected index digest. Use the pinned reference for reproducibility.
+The [GHCR package listing](https://github.com/wbizmo/homebrew-tap/pkgs/container/toolip) is public and identifies the expected index digest. [Anonymous native pulls and offline self-tests](https://github.com/wbizmo/homebrew-tap/actions/runs/49110463838) passed on AMD64 and ARM64. Use the pinned reference for reproducibility.
 
 ## Qualification and provenance
 
