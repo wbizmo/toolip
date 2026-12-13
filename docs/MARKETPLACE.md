@@ -30,7 +30,7 @@ Toolip Security Policy evaluates repository policy and exports redacted SARIF. T
 
 [GitHub's publishing guide](https://docs.github.com/en/actions/how-tos/create-and-publish-actions/publish-in-github-marketplace) describes eligibility and the release flow. GitHub Actions use a supported Feather icon, not a custom image; the Toolip logo appears in the README.
 
-The v3.2.1 release was updated with Marketplace publication selected on December 13, 2026. Use the immutable release reference in workflows; public listing discoverability must be verified independently.
+The v3.2.1 release was updated with Marketplace publication selected on December 13, 2026. Use the immutable release reference in workflows; the [public Marketplace listing](https://github.com/marketplace/actions/toolip-security-policy) was independently retrieved and identified v3.2.1 as latest, under Security and Code quality.
 
 This listing is for the composite Action, not the separate managed GitHub App. Use [GitHub App setup](GITHUB-APP.md) for installation-scoped review runners.
 

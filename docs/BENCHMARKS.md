@@ -1,5 +1,22 @@
 # Toolip benchmarks
 
+## v3.2.1 performance at a glance
+
+The released version's qualification campaign includes the following measured workloads. The figures retain the original candidate revisions, hardware and methodology documented below; they are not fresh measurements of every distribution artifact.
+
+| Workload | Cold p50 / p95 | Warm p50 / p95 | Incremental p50 / p95 | Peak sampled RSS (cold / warm / incremental) |
+| --- | ---: | ---: | ---: | ---: |
+| 100k source files | 40.071 / 40.856 s | 13.964 / 14.591 s | 26.122 / 26.651 s | 1109 / 1600 / 1641 MiB |
+| 250k source files | 115.342 / 117.609 s | 42.490 / 43.057 s | 63.647 / 67.184 s | 1745 / 2025 / 2612 MiB |
+
+Five trials per pass and source size, nearest-rank p95, Linux x64, Node 24.22.1. All 30 measurements reported complete coverage and detected the 100 planted AST findings. See the December 6 campaign below.
+
+The 500k and 1M npm graph measurements use exact resolved instances and edges, not unique package names. At the 1M scale, the shared graph was measured at 121.146 s versus 148.841 s for independent graph work (18.6% less elapsed time on that fixture). The 1M-file full scorecard scanned 1,000,003 eligible files in 870.037 s, with 100/100 planted findings and approximately 3.69 GiB peak sampled RSS. Larger tiers are bounded, sampled stress experiments.
+
+### Distribution acceptance (December 13, 2026)
+
+The [native distribution qualification](https://github.com/wbizmo/homebrew-tap/actions/runs/49104781577) passed five standalone installer jobs and the multi-platform OCI build plus both native image checks. The [Homebrew matrix](https://github.com/wbizmo/homebrew-tap/actions/runs/49097683010) passed all five jobs. These are functional and security qualification results, not throughput benchmarks. The [npm publication](https://github.com/wbizmo/toolip/actions/runs/49107072750) and [OCI promotion](https://github.com/wbizmo/homebrew-tap/actions/runs/49106341906) preserve the qualified release artifacts.
+
 ## Scale results — December 12, 2026
 
 Linux x64, Node.js 24.24.0. Exact synthetic workloads, revisions and resource measurements are recorded in the JSONL evidence.

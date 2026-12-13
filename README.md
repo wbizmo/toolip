@@ -12,6 +12,9 @@
   <a href="https://www.npmjs.com/package/toolip"><img src="https://img.shields.io/npm/dm/toolip" alt="Monthly npm downloads"></a>
   <a href="docs/RUNTIME-AND-DEPENDENCY-SECURITY.md"><img src="https://img.shields.io/badge/Node.js-22%20%7C%2024-339933?logo=node.js&logoColor=white" alt="Node.js 22 or 24"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-blue" alt="PolyForm Noncommercial"></a>
+  <a href="https://github.com/wbizmo/homebrew-tap"><img src="https://img.shields.io/badge/Homebrew-3.2.1-FBB040?logo=homebrew&amp;logoColor=white" alt="Homebrew release"></a>
+  <a href="https://github.com/wbizmo/homebrew-tap/pkgs/container/toolip"><img src="https://img.shields.io/badge/GHCR-3.2.1-181717?logo=docker&amp;logoColor=white" alt="OCI release"></a>
+  <a href="https://github.com/marketplace/actions/toolip-security-policy"><img src="https://img.shields.io/badge/Marketplace-Toolip%20Security%20Policy-2088FF?logo=githubactions&amp;logoColor=white" alt="GitHub Action Marketplace"></a>
 </p>
 
 <p align="center"><a href="https://www.zivoralabs.xyz/open-source/toolip/">Website</a> · <a href="docs/INDEX.md">Documentation</a> · <a href="CHANGELOG.md">Changelog</a> · <a href="https://github.com/wbizmo/toolip/issues">Issues</a></p>
@@ -65,7 +68,7 @@ See the [OCI guide](docs/OCI-DISTRIBUTION.md) for the verified digest, registry 
 - **Portable archives and installers:** [Linux, macOS and Windows](docs/STANDALONE-BINARIES.md).
 - **Homebrew:** [macOS and Linux tap](docs/HOMEBREW.md).
 - **OCI containers:** [Verified image build and use](docs/OCI-DISTRIBUTION.md).
-- **GitHub:** [Toolip Security App](docs/GITHUB-APP.md) and [Toolip Security Policy Action](docs/GITHUB-ACTION.md).
+- **GitHub:** [Toolip Security App](docs/GITHUB-APP.md) and [Toolip Security Policy Action](https://github.com/marketplace/actions/toolip-security-policy).
 - **Editors and agents:** [VS Code](integrations/vscode/README.md), [JetBrains](integrations/jetbrains/README.md) and [MCP](docs/MCP.md).
 - **Source:** [Build from source](docs/DISTRIBUTION.md#source-build).
 

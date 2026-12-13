@@ -16,7 +16,7 @@ docker pull "$IMAGE"
 docker run --rm --network none --read-only --cap-drop ALL --security-opt=no-new-privileges "$IMAGE" --version
 ```
 
-If registry access requires authentication, use an authorized GHCR account. Anonymous pull availability depends on package visibility.
+The [GHCR package listing](https://github.com/wbizmo/homebrew-tap/pkgs/container/toolip) is public and identifies the expected index digest. Use the pinned reference for reproducibility.
 
 ## Qualification and provenance
 
