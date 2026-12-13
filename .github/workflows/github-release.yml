@@ -12,6 +12,10 @@ on:
         required: true
         type: string
 
+concurrency:
+  group: toolip-github-release
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
@@ -180,12 +184,29 @@ jobs:
             for (const asset of assets) {
               run('gh', ['attestation', 'verify', asset, '--repo', repoName, '--signer-workflow', repoName + '/.github/workflows/github-release.yml', '--source-digest', context.sha, '--deny-self-hosted-runners']);
             }
-            const draft = await github.rest.repos.createRelease({
-              owner: repo.owner, repo: repo.repo, tag_name: tag,
-              target_commitish: context.sha, name: 'Toolip ' + tag,
-              body: fs.readFileSync('RELEASE_NOTES_' + tag + '.md', 'utf8'), draft: true
+            const { createVerifiedDraft } = await import(require('node:url').pathToFileURL(require('node:path').resolve('scripts/release-draft.mjs')).href);
+            const notesFile = 'RELEASE_NOTES_' + tag + '.md';
+            const expected = {
+              tag_name: tag, target_commitish: context.sha, name: 'Toolip ' + tag,
+              body: fs.readFileSync(notesFile, 'utf8')
+            };
+            const find = async () => {
+              const matches = [];
+              for (let page = 1; page <= 10; page++) {
+                const { data } = await github.rest.repos.listReleases({
+                  owner: repo.owner, repo: repo.repo, per_page: 100, page,
+                  request: { signal: AbortSignal.timeout(15000) }
+                });
+                matches.push(...data.filter(item => item.tag_name === tag));
+                if (data.length < 100) return matches;
+              }
+              throw new Error('Release inventory exceeds recovery budget');
+            };
+            const draft = await createVerifiedDraft({
+              expected, find,
+              create: () => run('gh', ['release', 'create', tag, '--draft', '--target', context.sha, '--title', expected.name, '--notes-file', notesFile, '--repo', repoName]),
+              pause: attempt => new Promise(resolve => setTimeout(resolve, 2000 * 2 ** attempt))
             });
-            if (!draft.data.draft) throw new Error('Expected a draft release');
             run('gh', ['release', 'upload', tag, ...assets, '--repo', repoName]);
             fs.mkdirSync('downloaded-assets');
             run('gh', ['release', 'download', tag, '--dir', 'downloaded-assets', '--repo', repoName]);
@@ -198,5 +219,5 @@ jobs:
               owner: repo.owner, repo: repo.repo, ref: 'refs/tags/' + tag, sha: context.sha
             });
             await github.rest.repos.updateRelease({
-              owner: repo.owner, repo: repo.repo, release_id: draft.data.id, draft: false
+              owner: repo.owner, repo: repo.repo, release_id: draft.id, draft: false
             });

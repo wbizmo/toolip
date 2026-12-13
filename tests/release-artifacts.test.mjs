@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { createVerifiedDraft } from '../scripts/release-draft.mjs';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
@@ -187,3 +188,98 @@ test(
     assert.match(output, /Verified official Node.js checksum signature/);
   }
 );
+
+const expected = {
+  tag_name: 'v3.2.1',
+  target_commitish: 'a'.repeat(40),
+  name: 'Toolip v3.2.1',
+  body: 'notes\n'
+};
+const draft = {
+  ...expected,
+  id: 42,
+  draft: true,
+  prerelease: false,
+  assets: []
+};
+const pause = async () => {};
+
+test('recovers from a creation failure with no draft and retries', async () => {
+  let state = [];
+  let attempts = 0;
+  const result = await createVerifiedDraft({
+    expected,
+    find: async () => state,
+    create: async () => {
+      if (++attempts === 1) throw new Error('HTTP 500');
+      state = [draft];
+    },
+    pause
+  });
+  assert.equal(result.id, 42);
+  assert.equal(attempts, 2);
+});
+
+test('recovers a draft created before the response was lost without duplicating it', async () => {
+  let state = [];
+  let attempts = 0;
+  const result = await createVerifiedDraft({
+    expected,
+    find: async () => state,
+    create: async () => {
+      attempts++;
+      state = [draft];
+      throw new Error('HTTP 500');
+    },
+    pause
+  });
+  assert.equal(result.id, 42);
+  assert.equal(attempts, 1);
+});
+
+test('rejects mismatched, duplicate or pre-existing releases', async () => {
+  for (const bad of [
+    [{ ...draft, target_commitish: 'b'.repeat(40) }],
+    [{ ...draft, draft: false }],
+    [{ ...draft, assets: [{ id: 1 }] }],
+    [draft, draft]
+  ]) {
+    let state = [];
+    await assert.rejects(
+      createVerifiedDraft({
+        expected,
+        find: async () => state,
+        create: async () => {
+          state = bad;
+        },
+        pause
+      })
+    );
+  }
+  await assert.rejects(
+    createVerifiedDraft({
+      expected,
+      find: async () => [draft],
+      create: async () => assert.fail('must not create'),
+      pause
+    })
+  );
+});
+
+test('bounds repeated failures and does not create again after acknowledged success', async () => {
+  for (const fail of [true, false]) {
+    let attempts = 0;
+    await assert.rejects(
+      createVerifiedDraft({
+        expected,
+        find: async () => [],
+        create: async () => {
+          attempts++;
+          if (fail) throw new Error('HTTP 500');
+        },
+        pause
+      })
+    );
+    assert.equal(attempts, fail ? 3 : 1);
+  }
+});
