@@ -51,3 +51,15 @@ release artifact verification and administrator confirmation of immutable
 releases, protected npm environment and trusted publisher registration.
 Homebrew, OCI, editor distribution and public App onboarding retain their
 channel-specific qualification gates. No publication is authorized by this ledger.
+
+## December 13, 2026 — v3.2.1 publication
+
+The immutable [GitHub release](https://github.com/wbizmo/toolip/releases/tag/v3.2.1) is anchored to commit `16ff7f20a7b95d41b4ced62b7fb55be2bee2f0b4`. The [release workflow](https://github.com/wbizmo/toolip/actions/runs/49072143207) passed and published nine verified assets. Protected Stage A canary, CI, CodeQL and dependency audit passed before the release freeze.
+
+- [Homebrew qualification](https://github.com/wbizmo/homebrew-tap/actions/runs/49097683010): five jobs passed; formula published in the tap.
+- [Standalone and OCI qualification](https://github.com/wbizmo/homebrew-tap/actions/runs/49104781577): all eight jobs passed, including both native OCI architectures and five standalone installers.
+- [OCI registry promotion](https://github.com/wbizmo/homebrew-tap/actions/runs/49106341906): exact qualified index `sha256:700afe63c32953b33355650129207d5186068131b09a326fcd69843a7263446c` verified in GHCR, with SBOM and provenance retained. Public anonymous pull remains a separate visibility check.
+- [npm trusted publication](https://github.com/wbizmo/toolip/actions/runs/49107072750), attempt 2: exact released tarball, verified Sigstore bundle and npm registry publication succeeded. The first attempt failed authentication; the owner configured the trusted publisher and the retry succeeded. [npm provenance log](https://search.sigstore.dev/?logIndex=4375469276).
+- GitHub Action: immutable release metadata updated for Marketplace publication by the owner. Public listing discoverability remains to be independently checked.
+
+The source freeze ended after successful npm publication. Editor marketplace distribution and public hosted App onboarding are separate scopes; they are not certified by the core release. Existing benchmark figures retain their original workload and measurement scope.
