@@ -6,7 +6,7 @@ GitHub Action. The App provides automated reviews and checks through a
 controlled hosted pilot; public onboarding follows Batch 20 qualification.
 The Action runs independently in a repository workflow.
 
-## Publish the GitHub Action
+## Toolip Security Policy Action
 
 Toolip Security Policy evaluates repository policy and exports redacted SARIF. The root [action metadata](../action.yml) defines its inputs, runtime and branding.
 
@@ -19,7 +19,7 @@ Toolip Security Policy evaluates repository policy and exports redacted SARIF. T
 - Branding: Feather icon on a black background
 - Release title and tag: Toolip v3.2.1 / v3.2.1
 
-## Publish
+## Release publication procedure
 
 1. Merge the reviewed source and complete the protected `github-release.yml` workflow using [RELEASING.md](../RELEASING.md).
 2. Open the approved v3.2.1 release on GitHub. Use its existing tag and assets; do not create a second release or replace assets.
@@ -29,6 +29,8 @@ Toolip Security Policy evaluates repository policy and exports redacted SARIF. T
 6. Verify the listing name, icon, version, README and installation example.
 
 [GitHub's publishing guide](https://docs.github.com/en/actions/how-tos/create-and-publish-actions/publish-in-github-marketplace) describes eligibility and the release flow. GitHub Actions use a supported Feather icon, not a custom image; the Toolip logo appears in the README.
+
+The v3.2.1 release was updated with Marketplace publication selected on December 13, 2026. Use the immutable release reference in workflows; public listing discoverability must be verified independently.
 
 This listing is for the composite Action, not the separate managed GitHub App. Use [GitHub App setup](GITHUB-APP.md) for installation-scoped review runners.
 
